@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 
 from .config import get_settings
 from .db import close_db, ensure_indexes
-from .routers import auth, files, patient, questions, reports
+from .routers import auth, chat, files, knowledge, patient, questions, report_agents, reports, specialties
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("hst")
@@ -56,7 +56,8 @@ async def unhandled(_: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Something went wrong. Please try again."})
 
 
-for r in (auth.router, questions.router, reports.router, patient.router, files.router):
+for r in (auth.router, questions.router, reports.router, patient.router, files.router,
+          chat.router, specialties.router, knowledge.router, report_agents.router):
     app.include_router(r, prefix="/api")
 
 

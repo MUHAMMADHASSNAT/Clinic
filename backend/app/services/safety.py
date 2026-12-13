@@ -3,7 +3,7 @@ regardless of what the LLM (or the mock) produced."""
 import re
 
 EMERGENCY_PATTERNS = {
-    "chest pain": r"chest (pain|tightness|pressure)|pain in (my )?chest|heart attack",
+    "chest pain": r"chest (pain|tightness|pressure|discomfort)|(pain|tightness|pressure|heaviness) in (my |the )?chest|chest (is |feels )?(tight|heavy|hurts)|heart attack",
     "breathing trouble": r"(can'?t|cannot|unable to|hard to|difficulty|trouble) breath|shortness of breath|short of breath|breathless|not able to breathe|choking",
     "stroke signs": r"stroke|face (is )?droop|drooping face|slurred speech|sudden (numbness|weakness)|one side of (my )?body|can'?t speak",
     "severe bleeding": r"severe bleeding|heavy bleeding|bleeding (a lot|heavily|won'?t stop)|vomiting blood|coughing (up )?blood",
@@ -15,6 +15,12 @@ EMERGENCY_ADVICE = (
     "EMERGENCY: Go to the nearest Emergency Room or call your local emergency number now. "
     "Do not wait for this report to be reviewed."
 )
+
+
+def answers_only(qa: list[dict]) -> str:
+    """Patient answers only. Red flags must be detected in what the patient said, not in question
+    text (a question like "any trouble breathing?" must not trigger an emergency by itself)."""
+    return "\n".join(x["answer_text"] for x in qa)
 
 
 def detect_red_flags(text: str) -> list[str]:

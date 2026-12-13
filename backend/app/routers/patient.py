@@ -19,6 +19,22 @@ PATIENT_REPORT_FIELDS = (
 )
 
 
+def _patient_plan(r: dict) -> dict:
+    """Multi-agent reports: medicines stay hidden until the doctor approves (visible_to_patient)."""
+    out = {"multi_agent": True, "specialty": r.get("specialty"), "specialty_name": r.get("specialty_name"),
+           "visible_to_patient": bool(r.get("visible_to_patient")), "plan": None}
+    if r.get("urgency") != "emergency" and not out["visible_to_patient"]:
+        out["recommended_action"] = "Your doctor is reviewing your report. You will see your treatment plan here once it is approved."
+    if out["visible_to_patient"]:
+        meds = [
+            {k: m.get(k) for k in ("generic_name", "brand_examples", "dose_range", "frequency", "duration", "purpose", "warnings", "doctor_note")}
+            for m in r.get("suggested_medicines", []) if m.get("status") in ("approved", "modified")
+        ]
+        out["plan"] = {"medicines": meds, "advice": r.get("non_drug_advice", []), "tests": r.get("tests_recommended", []),
+                       "follow_up": r.get("follow_up_timeline", ""), "disclaimer": r.get("specialist_disclaimer", "")}
+    return out
+
+
 @router.get("/patient/questions")
 async def active_questions(_: PatientUser):
     docs = await get_db().questions.find({"active": True}, {"text": 1, "order": 1}).sort("order", 1).to_list(200)
@@ -97,6 +113,8 @@ async def get_session(session_id: str, user: CurrentUser):
         pr = {k: r.get(k) for k in PATIENT_REPORT_FIELDS}
         if r.get("status") in ("approved", "edited"):
             pr["doctor_notes"] = r.get("doctor_notes", "")
+        if r.get("multi_agent"):
+            pr.update(_patient_plan(r))
             pr["reviewed_by_name"] = r.get("reviewed_by_name")
         if r.get("lab_analysis"):
             pr["lab_findings"] = r["lab_analysis"].get("key_findings", [])

@@ -9,6 +9,7 @@ import logging
 
 from bson import ObjectId
 
+from ..config import get_settings
 from ..db import get_db
 from ..models.schemas import DISCLAIMER
 from ..utils import now
@@ -24,6 +25,11 @@ async def _qa(session_id: ObjectId) -> list[dict]:
 
 
 async def run_initial(session_id: ObjectId) -> None:
+    if get_settings().multi_agent_enabled:  # feature flag: specialists + safety reviewer
+        from . import multi_agent
+
+        await multi_agent.run_initial(session_id)
+        return
     db = get_db()
     session = await db.sessions.find_one({"_id": session_id})
     if not session:
@@ -81,7 +87,14 @@ async def run_lab(session_id: ObjectId, upload_id: ObjectId) -> None:
     try:
         qa = await _qa(session_id)
         qa_text = "\n".join(f"{x['question_text']} {x['answer_text']}" for x in qa)
+        if report.get("multi_agent"):  # multi-agent transcripts contain Codi's screening questions
+            qa_text = "\n".join(x["answer_text"] for x in qa)
         result = await crew.run_lab_analysis(report, upload.get("extracted_text", ""), qa_text)
+        extra: dict = {}
+        if report.get("multi_agent") and get_settings().multi_agent_enabled:
+            from . import multi_agent
+
+            extra = await multi_agent.lab_update(report, upload.get("extracted_text", ""))
         ts = now()
         version = int(report.get("version", 1)) + 1
         await db.test_uploads.update_one({"_id": upload_id}, {"$set": {"analysis": dict(result)}})
@@ -98,6 +111,7 @@ async def run_lab(session_id: ObjectId, upload_id: ObjectId) -> None:
                     "status": "pending",
                     "version": version,
                     "updated_at": ts,
+                    **extra,
                 },
                 "$push": {"history": {
                     "version": version, "kind": "ai_lab_update", "by": "AI", "at": ts,

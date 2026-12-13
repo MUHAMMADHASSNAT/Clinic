@@ -21,6 +21,7 @@ async def list_reports(
     status: str | None = Query(default=None, pattern="^(pending|approved|rejected|edited)$"),
     urgency: str | None = Query(default=None, pattern="^(low|medium|high|emergency)$"),
     q: str | None = Query(default=None, max_length=80),
+    specialty: str | None = Query(default=None, max_length=40, pattern="^[a-z0-9_]+$"),
     limit: int = Query(default=100, ge=1, le=500),
 ):
     filt: dict = {}
@@ -28,6 +29,8 @@ async def list_reports(
         filt["status"] = status
     if urgency:
         filt["urgency"] = urgency
+    if specialty:  # multi-agent reports only (additive filter)
+        filt["specialty"] = specialty
     if q and q.strip():
         filt["patient_name"] = {"$regex": re.escape(q.strip()), "$options": "i"}
     docs = await get_db().reports.find(filt, LIST_FIELDS).sort("created_at", -1).limit(limit).to_list(limit)
@@ -66,6 +69,13 @@ async def _review(report_id: str, doctor: dict, status: str, notes: str | None, 
         "diagnosis": report["diagnosis"], "recommended_action": report["recommended_action"], "urgency": report["urgency"],
         "note": notes or "",
     }
+    if status == "approved" and report.get("multi_agent"):
+        # Doctor approval releases the plan to the patient; medicines not rejected/modified become approved.
+        changes["visible_to_patient"] = True
+        changes["suggested_medicines"] = [
+            {**m, "status": "approved" if m.get("status", "pending") == "pending" else m["status"]}
+            for m in report.get("suggested_medicines", [])
+        ]
     if extra:
         changes.update(extra)
         entry.update({k: v for k, v in extra.items() if k in ("diagnosis", "recommended_action", "urgency", "version")})
@@ -114,7 +124,13 @@ async def stats(_: DoctorUser, days: int = Query(default=14, ge=1, le=90)):
         key = r["created_at"].date().isoformat()
         if key in per_day:
             per_day[key] += 1
-    return {
+    out = {
         "total": total, **counts, "emergency": emergency, "awaiting_test": awaiting_test,
         "per_day": [{"date": d, "count": c} for d, c in per_day.items()],
     }
+    per_spec: dict[str, int] = {}
+    async for r in db.reports.find({"specialty": {"$exists": True, "$ne": None}}, {"specialty": 1}):
+        per_spec[r["specialty"]] = per_spec.get(r["specialty"], 0) + 1
+    if per_spec:  # additive field, only when multi-agent reports exist
+        out["per_specialty"] = [{"specialty": k, "count": v} for k, v in sorted(per_spec.items(), key=lambda kv: -kv[1])]
+    return out
