@@ -1,0 +1,142 @@
+import uuid
+
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
+
+from ..config import get_settings
+from ..db import get_db
+from ..models.schemas import DISCLAIMER, AnswerIn
+from ..security import CurrentUser, PatientUser
+from ..services import pipeline
+from ..services.report_extract import ALLOWED, extract_text, sniff_type
+from ..utils import now, oid, serialize
+
+router = APIRouter(tags=["patient"])
+
+PATIENT_REPORT_FIELDS = (
+    "id", "status", "urgency", "test_required", "test_name", "test_reason", "patient_friendly_summary",
+    "recommended_action", "symptoms_summary", "version", "disclaimer", "created_at", "updated_at", "red_flags",
+)
+
+
+@router.get("/patient/questions")
+async def active_questions(_: PatientUser):
+    docs = await get_db().questions.find({"active": True}, {"text": 1, "order": 1}).sort("order", 1).to_list(200)
+    return serialize(docs)
+
+
+@router.post("/sessions", status_code=201)
+async def start_session(patient: PatientUser):
+    db = get_db()
+    n = await db.questions.count_documents({"active": True})
+    if n == 0:
+        raise HTTPException(409, "The clinic has not set up any questions yet. Please try again later.")
+    doc = {"patient_id": patient["_id"], "status": "in_progress", "created_at": now(), "updated_at": now()}
+    res = await db.sessions.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    return serialize(doc)
+
+
+@router.get("/sessions")
+async def my_sessions(patient: PatientUser):
+    docs = await get_db().sessions.find({"patient_id": patient["_id"]}).sort("created_at", -1).limit(20).to_list(20)
+    return serialize(docs)
+
+
+async def _owned_session(session_id: str, user: dict) -> dict:
+    s = await get_db().sessions.find_one({"_id": oid(session_id, "session")})
+    if not s:
+        raise HTTPException(404, "Session not found")
+    if user["role"] == "patient" and s["patient_id"] != user["_id"]:
+        raise HTTPException(404, "Session not found")  # do not reveal existence
+    return s
+
+
+@router.post("/sessions/{session_id}/answers")
+async def save_answer(session_id: str, body: AnswerIn, patient: PatientUser):
+    db = get_db()
+    s = await _owned_session(session_id, patient)
+    if s["status"] != "in_progress":
+        raise HTTPException(409, "This session has already been submitted")
+    q = await db.questions.find_one({"_id": oid(body.question_id, "question"), "active": True})
+    if not q:
+        raise HTTPException(404, "Question not found")
+    await db.answers.update_one(
+        {"session_id": s["_id"], "question_id": q["_id"]},
+        {"$set": {"question_text": q["text"], "answer_text": body.answer_text, "order": q["order"], "answered_at": now()}},
+        upsert=True,
+    )
+    count = await db.answers.count_documents({"session_id": s["_id"]})
+    return {"ok": True, "answered": count}
+
+
+@router.post("/sessions/{session_id}/submit", status_code=202)
+async def submit(session_id: str, patient: PatientUser, background: BackgroundTasks):
+    db = get_db()
+    s = await _owned_session(session_id, patient)
+    if s["status"] != "in_progress":
+        raise HTTPException(409, "This session has already been submitted")
+    if await db.answers.count_documents({"session_id": s["_id"]}) == 0:
+        raise HTTPException(400, "Please answer at least one question before submitting")
+    await db.sessions.update_one({"_id": s["_id"]}, {"$set": {"status": "processing", "updated_at": now()}, "$unset": {"error": ""}})
+    background.add_task(pipeline.run_initial, s["_id"])
+    return {"status": "processing"}
+
+
+@router.get("/sessions/{session_id}")
+async def get_session(session_id: str, user: CurrentUser):
+    db = get_db()
+    s = await _owned_session(session_id, user)
+    report = await db.reports.find_one({"session_id": s["_id"]})
+    answered = await db.answers.count_documents({"session_id": s["_id"]})
+    out = serialize(s)
+    out["answered"] = answered
+    out["disclaimer"] = DISCLAIMER
+    if report:
+        r = serialize(report)
+        pr = {k: r.get(k) for k in PATIENT_REPORT_FIELDS}
+        if r.get("status") in ("approved", "edited"):
+            pr["doctor_notes"] = r.get("doctor_notes", "")
+            pr["reviewed_by_name"] = r.get("reviewed_by_name")
+        if r.get("lab_analysis"):
+            pr["lab_findings"] = r["lab_analysis"].get("key_findings", [])
+        out["report"] = pr
+    else:
+        out["report"] = None
+    return out
+
+
+@router.post("/sessions/{session_id}/upload-test", status_code=202)
+async def upload_test(session_id: str, patient: PatientUser, background: BackgroundTasks, file: UploadFile = File(...)):
+    settings = get_settings()
+    db = get_db()
+    s = await _owned_session(session_id, patient)
+    if s["status"] != "awaiting_test":
+        raise HTTPException(409, "This session is not waiting for a test report")
+
+    max_bytes = settings.max_upload_mb * 1024 * 1024
+    data = bytearray()
+    while chunk := await file.read(1024 * 1024):
+        data.extend(chunk)
+        if len(data) > max_bytes:
+            raise HTTPException(413, f"File is too large. Maximum size is {settings.max_upload_mb} MB")
+    if not data:
+        raise HTTPException(400, "The file is empty")
+    mime = sniff_type(bytes(data[:16]))
+    if mime not in ALLOWED:
+        raise HTTPException(415, "Only PDF, JPG or PNG files are allowed")
+
+    settings.upload_dir.mkdir(parents=True, exist_ok=True)
+    stored_name = f"{uuid.uuid4().hex}{ALLOWED[mime]}"
+    path = settings.upload_dir / stored_name
+    path.write_bytes(bytes(data))
+
+    original = (file.filename or "report")[-120:].replace("/", "_").replace("\\", "_")
+    await db.sessions.update_one({"_id": s["_id"]}, {"$set": {"status": "reprocessing", "updated_at": now()}, "$unset": {"error": ""}})
+    extracted = await extract_text(path, mime)
+    upload = {
+        "session_id": s["_id"], "file_path": stored_name, "file_name": original, "mime_type": mime,
+        "size": len(data), "extracted_text": extracted, "analysis": None, "uploaded_at": now(),
+    }
+    res = await db.test_uploads.insert_one(upload)
+    background.add_task(pipeline.run_lab, s["_id"], res.inserted_id)
+    return {"status": "reprocessing", "upload_id": str(res.inserted_id)}

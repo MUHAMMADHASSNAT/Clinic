@@ -1,0 +1,2 @@
+# Optional: real multi-agent pipeline. Without it (or without an API key) the app runs in mock mode.
+crewai>=0.80

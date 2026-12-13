@@ -1,0 +1,10 @@
+{
+  "name": "hst-clinic-workflow",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "setup": "npm --prefix frontend install && node scripts/setup-backend.mjs",
+    "seed": "node scripts/run-py.mjs seed.py",
+    "test": "node scripts/run-py.mjs -m pytest -q"
+  }
+}

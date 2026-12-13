@@ -1,0 +1,15 @@
+# deps / builds
+node_modules/
+.next/
+backend/.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+# local tools & data (portable MongoDB, db files, logs)
+.local/
+# secrets
+.env
+.env.local
+# uploaded patient files
+backend/uploads/*
+!backend/uploads/.gitkeep

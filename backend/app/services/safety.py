@@ -1,0 +1,33 @@
+"""Deterministic safety net: emergency symptoms always force urgency=emergency,
+regardless of what the LLM (or the mock) produced."""
+import re
+
+EMERGENCY_PATTERNS = {
+    "chest pain": r"chest (pain|tightness|pressure)|pain in (my )?chest|heart attack",
+    "breathing trouble": r"(can'?t|cannot|unable to|hard to|difficulty|trouble) breath|shortness of breath|short of breath|breathless|not able to breathe|choking",
+    "stroke signs": r"stroke|face (is )?droop|drooping face|slurred speech|sudden (numbness|weakness)|one side of (my )?body|can'?t speak",
+    "severe bleeding": r"severe bleeding|heavy bleeding|bleeding (a lot|heavily|won'?t stop)|vomiting blood|coughing (up )?blood",
+    "loss of consciousness": r"unconscious|passed out|fainted|seizure|fits",
+    "suicidal thoughts": r"suicid|kill myself|end my life",
+}
+
+EMERGENCY_ADVICE = (
+    "EMERGENCY: Go to the nearest Emergency Room or call your local emergency number now. "
+    "Do not wait for this report to be reviewed."
+)
+
+
+def detect_red_flags(text: str) -> list[str]:
+    t = text.lower()
+    return [label for label, pat in EMERGENCY_PATTERNS.items() if re.search(pat, t)]
+
+
+def enforce_emergency(result: dict, source_text: str) -> dict:
+    flags = detect_red_flags(source_text)
+    if flags or result.get("urgency") == "emergency":
+        result["urgency"] = "emergency"
+        action = result.get("recommended_action", "")
+        if not action.startswith("EMERGENCY"):
+            result["recommended_action"] = f"{EMERGENCY_ADVICE} {action}".strip()
+        result["red_flags"] = sorted(set(result.get("red_flags", []) + flags))
+    return result
