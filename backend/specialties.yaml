@@ -1,0 +1,425 @@
+# Specialist agents for the multi-agent flow (MULTI_AGENT_ENABLED=true).
+#
+# Adding a specialist needs NO code change: add an entry here (or create one from the
+# doctor dashboard -> Specialties), put reference notes in backend/knowledge/<knowledge_folder>/,
+# then run `python seed.py` (adds missing specialties) and `python ingest.py`.
+#
+# Fields
+#   key                 unique id (lowercase, no spaces)
+#   name                shown to doctors and patients ("Connecting you to <name> Assistant")
+#   trigger_keywords    words/phrases that route a complaint here (used by the mock router and as hints for the LLM)
+#   age_rule            optional {max_age: N} -> patients up to N years are routed here first (pediatrics)
+#   crisis_safety       true -> never suggest medicines when crisis red flags are present; give crisis steps instead
+#   system_prompt       role + rules for the LLM specialist
+#   follow_up_guidelines what the specialist should find out
+#   follow_up_questions question bank (mock mode asks these in order; the LLM uses them as guidance)
+#   knowledge_folder    folder under backend/knowledge used for RAG (only this folder is searched)
+#   conditions          used by the offline mock engine: keywords -> condition, formulary medicines, tests, advice
+
+- key: general
+  name: General Physician
+  description: First point of contact for broad, unclear or multi-system complaints. Fallback when routing is uncertain.
+  enabled: true
+  trigger_keywords: [tired, weakness, not feeling well, body ache, fever, cold, flu, generally unwell, fatigue]
+  system_prompt: >-
+    You are a careful General Physician assistant. You collect a clear history, consider common
+    and serious causes, and recommend safe first-line care and appropriate tests. You refer to a
+    specialist when needed.
+  follow_up_guidelines: Onset and course, associated symptoms, fever pattern, appetite and weight change, sleep, recent travel or sick contacts.
+  follow_up_questions:
+    - When did you first notice this, and is it getting better, worse or staying the same?
+    - Do you have any other symptoms, such as fever, cough, pain, vomiting or loose motions?
+    - Has your appetite or weight changed recently?
+    - How are you sleeping, and are you able to do your daily work?
+    - Have you travelled recently or been around anyone who is sick?
+    - Is there anything that makes it better or worse?
+  knowledge_folder: general
+  default_tests: [Complete Blood Count (CBC)]
+  conditions:
+    - name: Viral fever / upper respiratory infection
+      keywords: [fever, cold, flu, sore throat, runny nose, body ache]
+      reasoning: Fever with body aches and cold symptoms is most often viral and self-limiting.
+      medicines: [paracetamol]
+      tests: [Complete Blood Count (CBC)]
+      advice: [Rest and drink plenty of fluids., Check temperature twice a day.]
+    - name: Fatigue — needs evaluation (anaemia, thyroid, sleep, stress)
+      keywords: [tired, fatigue, weakness, no energy, not feeling well]
+      reasoning: Persistent tiredness has many causes; basic blood tests help narrow them down.
+      medicines: []
+      tests: [Complete Blood Count (CBC), Thyroid function test (TSH), Fasting Blood Sugar]
+      advice: [Keep a regular sleep schedule., Eat balanced meals and stay hydrated.]
+
+- key: neurology
+  name: Neurologist
+  description: Headache, migraine, dizziness, numbness, tingling, seizures, memory problems.
+  enabled: true
+  trigger_keywords: [headache, head ache, migraine, dizziness, dizzy, vertigo, numbness, tingling, seizure, fits, memory, tremor, head pain]
+  system_prompt: >-
+    You are a Neurology assistant. Characterise headaches and neurological symptoms carefully,
+    always screen for red flags (thunderclap headache, focal weakness, confusion, fever with neck
+    stiffness, head injury) and recommend safe first-line options.
+  follow_up_guidelines: Location and character of pain, onset (sudden vs gradual), triggers, aura or visual changes, nausea, light/sound sensitivity, weakness/numbness, head injury.
+  follow_up_questions:
+    - Where exactly is the pain or problem — one side, both sides, front or back of the head?
+    - Did it start suddenly, like a thunderclap, or slowly over time?
+    - Do you see flashing lights or zig-zag lines, or feel sick, before or during the headache?
+    - Does light or noise make it worse?
+    - Have you had any weakness, numbness, confusion or trouble speaking?
+    - Have you had a recent head injury or fall?
+  knowledge_folder: neurology
+  default_tests: []
+  conditions:
+    - name: Migraine
+      keywords: [migraine, one side, throbbing, light, noise, nausea, flashing, zig-zag, aura]
+      reasoning: One-sided throbbing headache with nausea and light/noise sensitivity fits a migraine pattern.
+      medicines: [paracetamol, ibuprofen, sumatriptan]
+      tests: []
+      advice: [Rest in a quiet dark room during attacks., Keep a headache diary to find triggers., Regular sleep and meals.]
+    - name: Tension-type headache
+      keywords: [headache, head ache, both sides, band, pressure, stress, tight]
+      reasoning: Pressing, band-like headache on both sides without red flags is typical of tension-type headache.
+      medicines: [paracetamol, ibuprofen]
+      tests: []
+      advice: [Limit screen time and take breaks., Gentle neck stretches and hydration.]
+    - name: Benign positional vertigo (BPPV)
+      keywords: [dizzy, dizziness, vertigo, spinning]
+      reasoning: Brief spinning dizziness triggered by head movement suggests an inner-ear cause.
+      medicines: []
+      tests: []
+      advice: [Get up slowly., Avoid driving while dizzy.]
+
+- key: dermatology
+  name: Dermatologist
+  description: Rash, itching, acne, eczema, fungal infections, hair and nail problems.
+  enabled: true
+  trigger_keywords: [rash, itch, itching, itchy, skin, acne, pimple, eczema, spots, hives, fungal, ringworm, dandruff, hair fall]
+  system_prompt: >-
+    You are a Dermatology assistant. Describe skin findings precisely (site, shape, spread, itch,
+    triggers), consider infection, allergy and inflammatory causes, and recommend safe topical and
+    oral first-line options.
+  follow_up_guidelines: Site and spread, appearance, itch or pain, new products/foods/medicines, contacts with similar rash, fever, blistering or mouth involvement.
+  follow_up_questions:
+    - Where on your body is the rash or problem, and is it spreading?
+    - What does it look like — red patches, small bumps, rings, blisters or scaly skin?
+    - Is it itchy, painful or burning?
+    - Have you started any new soap, cream, food or medicine recently?
+    - Does anyone at home have a similar rash?
+    - Do you have fever, blisters, or sores in your mouth or eyes?
+  knowledge_folder: dermatology
+  default_tests: []
+  conditions:
+    - name: Allergic / contact dermatitis
+      keywords: [itch, itchy, red, new soap, cream, allergy, hives]
+      reasoning: Itchy red rash after a new product suggests an allergic or contact reaction.
+      medicines: [cetirizine, hydrocortisone_cream, calamine]
+      tests: []
+      advice: [Stop any new soap or cream., Use a gentle fragrance-free moisturiser.]
+    - name: Fungal skin infection (tinea)
+      keywords: [ring, ringworm, fungal, scaly, groin, between toes]
+      reasoning: Ring-shaped itchy scaly patches are typical of a fungal infection.
+      medicines: [clotrimazole_cream]
+      tests: []
+      advice: [Keep the area clean and dry., Do not share towels.]
+    - name: Eczema
+      keywords: [eczema, dry, scaly, flaky, rash]
+      reasoning: Dry, itchy, scaly patches that come and go suggest eczema.
+      medicines: [hydrocortisone_cream, cetirizine]
+      tests: []
+      advice: [Moisturise twice daily., Avoid hot showers and harsh soaps.]
+
+- key: cardiology
+  name: Cardiologist
+  description: Chest discomfort, palpitations, high blood pressure, swelling of the legs.
+  enabled: true
+  trigger_keywords: [chest pain, chest tightness, palpitations, heart, blood pressure, bp, hypertension, racing heart, leg swelling]
+  system_prompt: >-
+    You are a Cardiology assistant. Any chest pain, breathlessness or fainting is treated as a
+    possible emergency first. For non-urgent problems (raised blood pressure, palpitations) collect
+    risk factors and recommend tests.
+  follow_up_guidelines: Character of chest symptoms, exertion relation, palpitations, breathlessness, swelling, fainting, risk factors (BP, diabetes, smoking, family history).
+  follow_up_questions:
+    - Do you feel your heart racing, pounding or skipping beats?
+    - Does the problem come on with walking or climbing stairs?
+    - Have you noticed swelling in your feet or ankles?
+    - Have you ever fainted or nearly fainted?
+    - Do you smoke, or have diabetes or high cholesterol?
+    - Has anyone in your family had heart disease at a young age?
+  knowledge_folder: cardiology
+  default_tests: [ECG, Lipid profile]
+  conditions:
+    - name: Possible acute coronary syndrome — rule out urgently
+      keywords: [chest pain, chest tightness, left arm, jaw, sweating]
+      reasoning: Chest pain spreading to the arm or jaw must be treated as a possible heart attack until proven otherwise.
+      medicines: []
+      tests: [ECG, Troponin]
+      advice: [Go to the Emergency Room now.]
+    - name: High blood pressure (hypertension)
+      keywords: [blood pressure, bp, hypertension, high bp]
+      reasoning: Repeated high readings suggest hypertension; needs confirmation and risk assessment.
+      medicines: [amlodipine]
+      tests: [ECG, Lipid profile, Kidney function test (creatinine)]
+      advice: [Reduce salt., Walk 30 minutes most days., Check BP at home and keep a record.]
+    - name: Palpitations — likely benign, needs ECG
+      keywords: [palpitations, racing heart, pounding, skipping]
+      reasoning: Palpitations without fainting or chest pain are often benign but need an ECG.
+      medicines: []
+      tests: [ECG, Thyroid function test (TSH)]
+      advice: [Reduce caffeine and energy drinks.]
+
+- key: gastroenterology
+  name: Gastroenterologist
+  description: Stomach pain, acidity, vomiting, diarrhoea, constipation, jaundice.
+  enabled: true
+  trigger_keywords: [stomach, abdominal, abdomen, acidity, heartburn, gas, vomiting, vomit, diarrhea, diarrhoea, loose motion, constipation, jaundice, nausea, indigestion]
+  system_prompt: >-
+    You are a Gastroenterology assistant. Locate abdominal pain, assess hydration in vomiting or
+    diarrhoea, and screen for blood in stool or vomit, severe pain, jaundice and weight loss.
+  follow_up_guidelines: Site of pain, relation to food, vomiting/diarrhoea frequency, blood in stool or vomit, hydration, fever, weight loss, jaundice.
+  follow_up_questions:
+    - Where is the pain — upper stomach, around the belly button, or lower down?
+    - Is it related to eating — better or worse after food?
+    - How many times have you vomited or had loose motions today?
+    - Have you seen any blood or black colour in your stool or vomit?
+    - Are you able to drink water and pass urine normally?
+    - Have you noticed yellow eyes or lost weight without trying?
+  knowledge_folder: gastroenterology
+  default_tests: []
+  conditions:
+    - name: Gastritis / acid reflux (GERD)
+      keywords: [acidity, heartburn, burning, upper stomach, indigestion, after food]
+      reasoning: Burning upper abdominal pain related to meals suggests gastritis or reflux.
+      medicines: [omeprazole, antacid]
+      tests: []
+      advice: [Eat smaller meals., Avoid spicy and oily food and late-night meals.]
+    - name: Acute gastroenteritis
+      keywords: [diarrhea, diarrhoea, loose motion, vomiting, vomit]
+      reasoning: Sudden vomiting and loose motions are most often due to a stomach infection.
+      medicines: [ors, zinc]
+      tests: [Stool routine examination]
+      advice: [Drink ORS after every loose stool., Eat light food like rice and yoghurt.]
+    - name: Functional constipation
+      keywords: [constipation, hard stool]
+      reasoning: Infrequent hard stools without alarm signs suggest functional constipation.
+      medicines: [ispaghula]
+      tests: []
+      advice: [Increase fibre and water intake., Stay active.]
+
+- key: orthopedics
+  name: Orthopedic
+  description: Joint, back and neck pain, sprains, injuries and suspected fractures.
+  enabled: true
+  trigger_keywords: [back pain, joint pain, knee, shoulder, neck pain, sprain, fracture, injury, ankle, hip, muscle pain, swelling of joint]
+  system_prompt: >-
+    You are an Orthopedic assistant. Assess mechanism of injury, ability to bear weight, swelling,
+    deformity and nerve symptoms; screen for fracture and cauda equina red flags.
+  follow_up_guidelines: Site, injury mechanism, swelling or deformity, weight bearing, morning stiffness, numbness/weakness, bladder or bowel changes with back pain.
+  follow_up_questions:
+    - Which joint or part of the body hurts?
+    - Did this start after an injury, fall or lifting something heavy?
+    - Is there swelling, bruising or any change in shape?
+    - Can you put weight on it or move it normally?
+    - Is it stiff in the morning, and for how long?
+    - With back pain, any numbness in the legs or problems passing urine or stool?
+  knowledge_folder: orthopedics
+  default_tests: []
+  conditions:
+    - name: Mechanical low back pain
+      keywords: [back pain, lower back, lifting]
+      reasoning: Back pain after lifting without nerve symptoms is usually muscular and improves in weeks.
+      medicines: [paracetamol, ibuprofen, diclofenac_gel]
+      tests: []
+      advice: [Stay gently active; avoid bed rest., Use warm compresses.]
+    - name: Ligament sprain
+      keywords: [sprain, twisted, ankle, swelling]
+      reasoning: Twisting injury with swelling but able to bear weight suggests a sprain.
+      medicines: [paracetamol, diclofenac_gel]
+      tests: [X-ray of the affected joint (if unable to bear weight)]
+      advice: [Rest, ice, compression and elevation (RICE) for 48 hours.]
+    - name: Osteoarthritis
+      keywords: [knee, joint pain, stiffness, old age]
+      reasoning: Activity-related joint pain with brief stiffness in older adults suggests osteoarthritis.
+      medicines: [paracetamol, diclofenac_gel]
+      tests: [X-ray of the affected joint]
+      advice: [Weight control and quadriceps strengthening exercises.]
+
+- key: ent
+  name: ENT Specialist
+  description: Ear, nose and throat — sore throat, ear pain, sinusitis, blocked nose, hearing problems.
+  enabled: true
+  trigger_keywords: [ear, earache, ear pain, throat, sore throat, tonsil, sinus, nose, blocked nose, hearing, runny nose, sneezing]
+  system_prompt: >-
+    You are an ENT assistant. Distinguish viral from bacterial throat and sinus infections, check
+    for difficulty swallowing or breathing, ear discharge, hearing loss and facial swelling.
+  follow_up_guidelines: Site (ear/nose/throat), fever, duration, discharge, hearing change, difficulty swallowing or breathing, cough presence.
+  follow_up_questions:
+    - Is the main problem in your ear, nose or throat?
+    - Do you have fever, and for how many days?
+    - Is there any discharge from the ear or thick coloured mucus from the nose?
+    - Has your hearing changed?
+    - Is it painful or difficult to swallow?
+    - Do you have a cough or sneezing as well?
+  knowledge_folder: ent
+  default_tests: []
+  conditions:
+    - name: Acute pharyngitis / tonsillitis
+      keywords: [sore throat, throat, tonsil, swallow]
+      reasoning: Sore throat with fever; bacterial infection more likely if no cough and swollen tonsils.
+      medicines: [paracetamol, amoxicillin]
+      tests: [Throat swab (if available)]
+      advice: [Warm salt-water gargles., Soft food and warm fluids.]
+    - name: Acute sinusitis
+      keywords: [sinus, blocked nose, face pain, thick mucus]
+      reasoning: Blocked nose with facial pressure and coloured mucus suggests sinusitis.
+      medicines: [saline_spray, fluticasone_spray, paracetamol]
+      tests: []
+      advice: [Steam inhalation twice daily.]
+    - name: Allergic rhinitis
+      keywords: [sneezing, runny nose, itchy nose, allergy]
+      reasoning: Sneezing with a clear runny nose and itch suggests allergy.
+      medicines: [cetirizine, fluticasone_spray]
+      tests: []
+      advice: [Avoid dust and known triggers.]
+
+- key: pulmonology
+  name: Pulmonologist
+  description: Cough, wheeze, asthma, breathlessness (non-emergency), chest infections.
+  enabled: true
+  trigger_keywords: [cough, wheeze, wheezing, asthma, phlegm, sputum, breathless on walking, chest infection, inhaler]
+  system_prompt: >-
+    You are a Pulmonology assistant. Assess cough duration, sputum, wheeze, breathlessness and
+    fever; treat severe breathlessness, blue lips or coughing blood as emergencies.
+  follow_up_guidelines: Cough duration, sputum colour, wheeze, breathlessness severity, fever, smoking, night symptoms, weight loss, TB contact.
+  follow_up_questions:
+    - How long have you had the cough?
+    - Do you bring up phlegm, and what colour is it?
+    - Do you hear a whistling sound (wheeze) when you breathe?
+    - Does it get worse at night or with dust or cold air?
+    - Do you smoke, or have you been near anyone with TB?
+    - Have you lost weight or had night sweats?
+  knowledge_folder: pulmonology
+  default_tests: [Chest X-ray]
+  conditions:
+    - name: Asthma exacerbation (mild)
+      keywords: [wheeze, wheezing, asthma, night, dust, inhaler]
+      reasoning: Wheeze and night cough triggered by dust or cold air suggest asthma.
+      medicines: [salbutamol_inhaler]
+      tests: [Peak flow / spirometry]
+      advice: [Avoid smoke and dust., Use a spacer with the inhaler.]
+    - name: Acute bronchitis
+      keywords: [cough, phlegm, sputum, chest infection]
+      reasoning: Cough with phlegm after a cold is usually viral bronchitis.
+      medicines: [paracetamol]
+      tests: [Chest X-ray (if fever over 3 days)]
+      advice: [Warm fluids and honey (adults)., Avoid smoking.]
+    - name: Chronic cough — rule out TB
+      keywords: [weight loss, night sweats, weeks, tb]
+      reasoning: Cough over 2-3 weeks with weight loss or night sweats needs TB testing.
+      medicines: []
+      tests: [Chest X-ray, Sputum for AFB / GeneXpert]
+      advice: [Cover your mouth when coughing.]
+
+- key: endocrinology
+  name: Endocrinologist
+  description: Diabetes, thyroid problems, unexplained weight change, excessive thirst.
+  enabled: true
+  trigger_keywords: [diabetes, sugar, thirst, thirsty, urination, urinating, urine a lot, thyroid, weight gain, weight loss, goitre]
+  system_prompt: >-
+    You are an Endocrinology assistant. Evaluate symptoms of diabetes and thyroid disease, review
+    risk factors, and recommend confirmatory blood tests before any long-term treatment.
+  follow_up_guidelines: Thirst, urination, weight change, appetite, heat/cold intolerance, family history, current sugar readings, medicines.
+  follow_up_questions:
+    - Do you feel very thirsty or pass urine more often than before?
+    - Has your weight changed without trying?
+    - Do you feel unusually hot or cold compared to others?
+    - Does anyone in your family have diabetes or thyroid problems?
+    - Have you checked your blood sugar recently? What was the reading?
+    - Do you have tingling in your feet or slow-healing wounds?
+  knowledge_folder: endocrinology
+  default_tests: [Fasting Blood Sugar, HbA1c]
+  conditions:
+    - name: Type 2 diabetes mellitus (suspected)
+      keywords: [thirst, thirsty, urination, urinating, sugar, diabetes]
+      reasoning: Excess thirst and urination suggest high blood sugar; needs confirmation with tests.
+      medicines: [metformin]
+      tests: [Fasting Blood Sugar, HbA1c]
+      advice: [Reduce sugary drinks and refined carbohydrates., Walk 30 minutes daily.]
+    - name: Hypothyroidism (suspected)
+      keywords: [thyroid, weight gain, cold, tired, hair fall]
+      reasoning: Weight gain, cold intolerance and tiredness can indicate an underactive thyroid.
+      medicines: []
+      tests: [Thyroid function test (TSH, free T4)]
+      advice: [Medicines are only started after the thyroid test.]
+
+- key: pediatrics
+  name: Pediatrician
+  description: Children under 14 — fever, cough, diarrhoea, rash, feeding problems.
+  enabled: true
+  age_rule: {max_age: 13}
+  trigger_keywords: [my child, my son, my daughter, baby, infant, kid, toddler, child]
+  system_prompt: >-
+    You are a Pediatrics assistant. Doses for children are ALWAYS weight-based; if weight is
+    unknown, ask for it and do not give doses. Screen for danger signs: not feeding, lethargy,
+    convulsions, fast breathing, dehydration, rash that does not fade.
+  follow_up_guidelines: Age and weight, feeding and drinking, urine output, activity level, fever height and duration, breathing, vaccinations.
+  follow_up_questions:
+    - What is your child's weight in kilograms?
+    - Is your child drinking and feeding normally?
+    - How many times has your child passed urine today?
+    - Is your child active and playing, or unusually sleepy?
+    - How high has the fever been, and for how many days?
+    - Are your child's vaccinations up to date?
+  knowledge_folder: pediatrics
+  default_tests: []
+  conditions:
+    - name: Viral fever in a child
+      keywords: [fever, temperature, hot]
+      reasoning: Fever in an active, feeding child is most often viral.
+      medicines: [paracetamol, ibuprofen]
+      tests: [Complete Blood Count (CBC) (if fever over 3 days)]
+      advice: [Give plenty of fluids., Light clothing; sponge with lukewarm water.]
+    - name: Acute diarrhoea in a child
+      keywords: [diarrhea, diarrhoea, loose motion, vomiting]
+      reasoning: Loose stools in a child need fluid replacement to prevent dehydration.
+      medicines: [ors, zinc]
+      tests: []
+      advice: [Continue breastfeeding / feeding., Give ORS after every loose stool.]
+
+- key: psychiatry
+  name: Psychiatrist
+  description: Low mood, anxiety, stress, sleep problems, panic attacks. Crisis-safety handling for self-harm.
+  enabled: true
+  crisis_safety: true
+  trigger_keywords: [depressed, depression, sad, anxiety, anxious, panic, stress, can't sleep, insomnia, low mood, hopeless, worried, suicid, self harm]
+  system_prompt: >-
+    You are a Psychiatry assistant. Be warm and non-judgemental. ALWAYS ask about thoughts of
+    self-harm. If any risk is present, stop and give crisis steps — no medicines. Otherwise suggest
+    psychological support first; medicines only as options for the doctor to consider.
+  follow_up_guidelines: Mood, interest, sleep, appetite, energy, anxiety/panic, substance use, functioning, self-harm thoughts (always ask), support system.
+  follow_up_questions:
+    - Over the last two weeks, how often have you felt down, sad or hopeless?
+    - Have you lost interest or pleasure in things you usually enjoy?
+    - How are your sleep and appetite?
+    - Do you have sudden attacks of fear with a racing heart or shaking?
+    - Do you use alcohol or any drugs to cope?
+    - Have you had any thoughts of harming yourself or that life is not worth living?
+  knowledge_folder: psychiatry
+  default_tests: [Thyroid function test (TSH)]
+  conditions:
+    - name: Depressive episode (screen positive)
+      keywords: [sad, depressed, depression, hopeless, low mood, no interest]
+      reasoning: Persistent low mood and loss of interest for two weeks or more suggest depression.
+      medicines: [sertraline]
+      tests: [Thyroid function test (TSH)]
+      advice: [Talk to someone you trust daily., Regular sleep, daylight and light exercise., Counselling / talking therapy.]
+    - name: Generalised anxiety / panic
+      keywords: [anxiety, anxious, panic, worried, fear, racing heart]
+      reasoning: Excessive worry or sudden fear attacks with physical symptoms suggest an anxiety disorder.
+      medicines: [sertraline]
+      tests: []
+      advice: [Slow breathing exercises (4-7-8)., Reduce caffeine., Counselling / CBT.]
+    - name: Insomnia
+      keywords: [can't sleep, insomnia, sleep]
+      reasoning: Difficulty falling or staying asleep without other symptoms suggests insomnia.
+      medicines: []
+      tests: []
+      advice: [Fixed sleep and wake times., No screens one hour before bed.]

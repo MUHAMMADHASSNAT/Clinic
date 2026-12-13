@@ -35,6 +35,19 @@ class Settings(BaseSettings):
     # (needed on serverless hosts like Vercel, where the disk is temporary).
     file_storage: str = "disk"
 
+    # ---- multi-agent specialists (feature flag; false = original single-report flow) ----
+    multi_agent_enabled: bool = False
+    specialties_file: Path = BASE_DIR / "specialties.yaml"
+    formulary_file: Path = BASE_DIR / "formulary.yaml"
+    knowledge_dir: Path = BASE_DIR / "knowledge"
+    # RAG: "auto" tries Atlas Vector Search, then in-app cosine over stored embeddings, then keyword search.
+    vector_backend: str = "auto"
+    atlas_vector_index: str = "knowledge_vector_index"
+    rag_top_k: int = 5
+    # Embeddings: OpenAI or Voyage key (optional). Without one, local sentence-transformers if installed, else keyword search.
+    voyage_api_key: str = ""
+    embedding_model: str = ""
+
     @property
     def cors_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

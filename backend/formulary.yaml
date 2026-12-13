@@ -1,0 +1,273 @@
+# Reference formulary used by the specialist agents and the Safety Reviewer.
+# - The mock engine only suggests medicines from this list.
+# - The Safety Reviewer flags any LLM-suggested medicine that is NOT in this list (possible hallucination)
+#   and checks allergies, age, pregnancy and interactions using the fields below.
+# Doses are typical adult/paediatric ranges for DOCTOR REVIEW ONLY — not instructions to patients.
+#
+#   classes          drug classes (used for allergy and interaction checks)
+#   adult            typical adult dose
+#   pediatric        mg/kg dosing (null = do not suggest for children without specialist input)
+#   min_age_years    minimum age for this medicine
+#   pregnancy        ok | caution | avoid
+#   avoid_if         conditions (matched against the patient's history) where it should not be used
+#   interacts_with   classes that cause important interactions
+
+paracetamol:
+  generic_name: Paracetamol (acetaminophen)
+  brand_examples: [Panadol, Calpol, Tylenol]
+  classes: [analgesic, antipyretic]
+  purpose: Pain and fever relief
+  adult: {dose_range: 500-1000 mg, frequency: every 6 hours if needed (max 4 g/day; 3 g/day with liver disease or regular alcohol), duration: up to 3-5 days}
+  pediatric: {mg_per_kg: 15, frequency: every 6 hours if needed, max_mg_per_kg_day: 60}
+  min_age_years: 0
+  pregnancy: ok
+  avoid_if: [liver disease, liver failure]
+  interacts_with: []
+  warnings: [Do not combine with other paracetamol-containing products.]
+
+ibuprofen:
+  generic_name: Ibuprofen
+  brand_examples: [Brufen, Advil, Nurofen]
+  classes: [nsaid, analgesic]
+  purpose: Pain, inflammation and fever
+  adult: {dose_range: 200-400 mg, frequency: every 6-8 hours after food (max 1200 mg/day without doctor advice), duration: up to 3-5 days}
+  pediatric: {mg_per_kg: 10, frequency: every 6-8 hours after food, max_mg_per_kg_day: 30, min_age_months: 6}
+  min_age_years: 0.5
+  pregnancy: avoid
+  avoid_if: [stomach ulcer, peptic ulcer, kidney disease, gastric bleeding, asthma worsened by nsaid, dengue]
+  interacts_with: [anticoagulant, antiplatelet, ssri, ace_inhibitor, arb, nsaid]
+  warnings: [Take with food., Stop if stomach pain or black stools.]
+
+sumatriptan:
+  generic_name: Sumatriptan
+  brand_examples: [Imigran, Suminat]
+  classes: [triptan]
+  purpose: Acute migraine attack
+  adult: {dose_range: 50-100 mg, frequency: at onset; may repeat once after 2 hours (max 200 mg/day), duration: per attack, max 2 days a week}
+  pediatric: null
+  min_age_years: 18
+  pregnancy: caution
+  avoid_if: [heart disease, coronary, uncontrolled blood pressure, hypertension, stroke]
+  interacts_with: [ssri, snri, maoi]
+  warnings: [Not for headaches that are new, sudden or different from usual migraines.]
+
+cetirizine:
+  generic_name: Cetirizine
+  brand_examples: [Zyrtec, Rigix]
+  classes: [antihistamine]
+  purpose: Itching, hives and allergy symptoms
+  adult: {dose_range: 10 mg, frequency: once daily, duration: 5-7 days or as needed}
+  pediatric: {mg_per_kg: 0.25, frequency: once daily (age 2-5 max 5 mg/day; 6-12 max 10 mg/day), max_mg_per_kg_day: 0.25, min_age_months: 24}
+  min_age_years: 2
+  pregnancy: caution
+  avoid_if: [severe kidney disease]
+  interacts_with: []
+  warnings: [May cause drowsiness; avoid driving if drowsy.]
+
+hydrocortisone_cream:
+  generic_name: Hydrocortisone 1% cream
+  brand_examples: [Cortisol cream, Dermacort]
+  classes: [topical_steroid]
+  purpose: Itchy inflamed skin (eczema, dermatitis)
+  adult: {dose_range: thin layer, frequency: 1-2 times daily, duration: up to 7 days}
+  pediatric: {mg_per_kg: null, frequency: thin layer once daily, max_mg_per_kg_day: null, min_age_months: 24}
+  min_age_years: 2
+  pregnancy: ok
+  avoid_if: [fungal infection, ringworm, infected skin]
+  interacts_with: []
+  warnings: [Not on the face or broken skin without doctor advice.]
+
+calamine:
+  generic_name: Calamine lotion
+  brand_examples: [Calamine]
+  classes: [topical_soothing]
+  purpose: Soothes itchy skin
+  adult: {dose_range: apply thin layer, frequency: 2-3 times daily, duration: as needed}
+  pediatric: {mg_per_kg: null, frequency: apply thin layer 2-3 times daily, max_mg_per_kg_day: null}
+  min_age_years: 0
+  pregnancy: ok
+  avoid_if: []
+  interacts_with: []
+  warnings: [For external use only.]
+
+clotrimazole_cream:
+  generic_name: Clotrimazole 1% cream
+  brand_examples: [Canesten, Candid]
+  classes: [antifungal]
+  purpose: Fungal skin infection
+  adult: {dose_range: thin layer, frequency: twice daily, duration: 2-4 weeks (continue 1 week after clearing)}
+  pediatric: {mg_per_kg: null, frequency: thin layer twice daily, max_mg_per_kg_day: null}
+  min_age_years: 0
+  pregnancy: ok
+  avoid_if: []
+  interacts_with: []
+  warnings: [Keep the area dry.]
+
+amlodipine:
+  generic_name: Amlodipine
+  brand_examples: [Norvasc, Lowplat]
+  classes: [calcium_channel_blocker, antihypertensive]
+  purpose: High blood pressure (start only after confirmed readings)
+  adult: {dose_range: 2.5-5 mg, frequency: once daily, duration: long-term, review in 2-4 weeks}
+  pediatric: null
+  min_age_years: 18
+  pregnancy: caution
+  avoid_if: [low blood pressure, aortic stenosis]
+  interacts_with: []
+  warnings: [May cause ankle swelling.]
+
+omeprazole:
+  generic_name: Omeprazole
+  brand_examples: [Risek, Losec, Prilosec]
+  classes: [ppi]
+  purpose: Acidity, gastritis and reflux
+  adult: {dose_range: 20 mg, frequency: once daily 30 minutes before breakfast, duration: 2-4 weeks}
+  pediatric: null
+  min_age_years: 12
+  pregnancy: caution
+  avoid_if: []
+  interacts_with: [clopidogrel]
+  warnings: [See a doctor if symptoms persist beyond 2 weeks or you have weight loss or difficulty swallowing.]
+
+antacid:
+  generic_name: Aluminium hydroxide + magnesium hydroxide suspension
+  brand_examples: [Mucaine, Maalox]
+  classes: [antacid]
+  purpose: Quick relief of heartburn
+  adult: {dose_range: 10-20 mL, frequency: after meals and at bedtime, duration: up to 1-2 weeks}
+  pediatric: null
+  min_age_years: 12
+  pregnancy: ok
+  avoid_if: [kidney disease]
+  interacts_with: []
+  warnings: [Take 2 hours apart from other medicines.]
+
+ors:
+  generic_name: Oral rehydration salts (ORS)
+  brand_examples: [ORS, Pedialyte]
+  classes: [rehydration]
+  purpose: Prevent and treat dehydration
+  adult: {dose_range: 200-400 mL, frequency: after each loose stool, duration: until diarrhoea stops}
+  pediatric: {mg_per_kg: null, frequency: 50-100 mL (under 2 years) or 100-200 mL (2-10 years) after each loose stool, max_mg_per_kg_day: null}
+  min_age_years: 0
+  pregnancy: ok
+  avoid_if: []
+  interacts_with: []
+  warnings: [Mix exactly as instructed on the pack.]
+
+zinc:
+  generic_name: Zinc sulfate
+  brand_examples: [Zincat, Zinc-OD]
+  classes: [supplement]
+  purpose: Shortens diarrhoea in children
+  adult: {dose_range: 20 mg, frequency: once daily, duration: 10-14 days}
+  pediatric: {mg_per_kg: null, frequency: 10 mg/day (under 6 months) or 20 mg/day (6 months and older), max_mg_per_kg_day: null}
+  min_age_years: 0
+  pregnancy: ok
+  avoid_if: []
+  interacts_with: []
+  warnings: [Give with food to reduce nausea.]
+
+ispaghula:
+  generic_name: Ispaghula husk (psyllium)
+  brand_examples: [Ispaghol, Fybogel]
+  classes: [bulk_laxative]
+  purpose: Constipation
+  adult: {dose_range: 1 sachet (3.5 g), frequency: 1-2 times daily with a full glass of water, duration: 1-2 weeks}
+  pediatric: null
+  min_age_years: 12
+  pregnancy: ok
+  avoid_if: [bowel obstruction]
+  interacts_with: []
+  warnings: [Drink plenty of water.]
+
+diclofenac_gel:
+  generic_name: Diclofenac 1% gel (topical)
+  brand_examples: [Voltral Emulgel, Voltaren gel]
+  classes: [topical_nsaid, nsaid]
+  purpose: Local muscle and joint pain
+  adult: {dose_range: 2-4 g to the painful area, frequency: 3-4 times daily, duration: up to 2 weeks}
+  pediatric: null
+  min_age_years: 14
+  pregnancy: avoid
+  avoid_if: [broken skin]
+  interacts_with: []
+  warnings: [Wash hands after use; do not apply to broken skin.]
+
+amoxicillin:
+  generic_name: Amoxicillin
+  brand_examples: [Amoxil, Moxilin]
+  classes: [penicillin, antibiotic, beta_lactam]
+  purpose: Bacterial infection (only if bacterial cause is likely)
+  adult: {dose_range: 500 mg, frequency: every 8 hours, duration: 5-10 days}
+  pediatric: {mg_per_kg: 15, frequency: every 8 hours, max_mg_per_kg_day: 45}
+  min_age_years: 0
+  pregnancy: ok
+  avoid_if: [penicillin allergy]
+  interacts_with: []
+  warnings: [Complete the full course., Stop and seek help if rash or swelling occurs.]
+
+saline_spray:
+  generic_name: Saline nasal spray
+  brand_examples: [Otrisal, Sterimar]
+  classes: [nasal_saline]
+  purpose: Clears a blocked nose
+  adult: {dose_range: 1-2 sprays each nostril, frequency: 3-4 times daily, duration: as needed}
+  pediatric: {mg_per_kg: null, frequency: 1-2 drops each nostril 3-4 times daily, max_mg_per_kg_day: null}
+  min_age_years: 0
+  pregnancy: ok
+  avoid_if: []
+  interacts_with: []
+  warnings: []
+
+fluticasone_spray:
+  generic_name: Fluticasone propionate nasal spray
+  brand_examples: [Flixonase, Flonase]
+  classes: [nasal_steroid]
+  purpose: Allergic rhinitis and sinus congestion
+  adult: {dose_range: 2 sprays each nostril, frequency: once daily, duration: 2-4 weeks}
+  pediatric: null
+  min_age_years: 4
+  pregnancy: caution
+  avoid_if: []
+  interacts_with: []
+  warnings: [Aim away from the middle of the nose.]
+
+salbutamol_inhaler:
+  generic_name: Salbutamol (albuterol) inhaler 100 mcg/puff
+  brand_examples: [Ventolin, Asthalin]
+  classes: [beta_agonist, bronchodilator]
+  purpose: Relief of wheeze and breathlessness
+  adult: {dose_range: 100-200 mcg (1-2 puffs), frequency: when needed, up to 4 times daily, duration: as needed}
+  pediatric: {mg_per_kg: null, frequency: 100-200 mcg (1-2 puffs) via spacer when needed, max_mg_per_kg_day: null}
+  min_age_years: 2
+  pregnancy: ok
+  avoid_if: []
+  interacts_with: [beta_blocker]
+  warnings: [If you need it more than 3 times a week, see your doctor.]
+
+metformin:
+  generic_name: Metformin
+  brand_examples: [Glucophage, Neodipar]
+  classes: [biguanide, antidiabetic]
+  purpose: Type 2 diabetes (start only after confirmed tests)
+  adult: {dose_range: 500 mg, frequency: once or twice daily with meals, duration: long-term, review in 4-12 weeks}
+  pediatric: null
+  min_age_years: 18
+  pregnancy: caution
+  avoid_if: [kidney disease, liver failure, heart failure]
+  interacts_with: []
+  warnings: [May cause stomach upset at first; take with food.]
+
+sertraline:
+  generic_name: Sertraline
+  brand_examples: [Zoloft, Serlift]
+  classes: [ssri, antidepressant]
+  purpose: Depression and anxiety (doctor to decide after full assessment)
+  adult: {dose_range: 25-50 mg, frequency: once daily, duration: review in 2-4 weeks; usually 6+ months}
+  pediatric: null
+  min_age_years: 18
+  pregnancy: caution
+  avoid_if: [bipolar]
+  interacts_with: [triptan, maoi, nsaid, anticoagulant, tramadol]
+  warnings: [Takes 2-4 weeks to work., Seek help immediately if thoughts of self-harm increase.]
