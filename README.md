@@ -206,3 +206,34 @@ hst-clinic-workflow/
     ├── middleware.ts         # role-based route protection
     └── styles/globals.css
 ```
+
+## Deploying to Vercel
+
+The app is deployed as **two Vercel projects** from this repo plus a free **MongoDB Atlas** cluster:
+
+| Part | Vercel project | Root directory | Notes |
+|---|---|---|---|
+| Frontend | `hst-clinic` | `frontend` | env `NEXT_PUBLIC_API_URL=https://<backend>.vercel.app/api` |
+| Backend | `hst-clinic-api` | `backend` | FastAPI is auto-detected (`api/index.py`); Python pinned in `.python-version` |
+
+Backend environment variables on Vercel:
+
+| Variable | Value |
+|---|---|
+| `MONGODB_URI` | Atlas `mongodb+srv://…/hst_clinic` connection string |
+| `JWT_SECRET` | long random string |
+| `CORS_ORIGINS` | the frontend URL, e.g. `https://hst-clinic.vercel.app` |
+| `DOCTOR_INVITE_CODE` | required to register new doctor accounts in production |
+| `FILE_STORAGE` | `mongo` — uploads are also stored in MongoDB (Vercel's disk is temporary) |
+| `UPLOAD_DIR` | `/tmp/uploads` |
+| `ANTHROPIC_API_KEY` | optional; without it the mock AI is used (CrewAI is not installed on Vercel) |
+
+Atlas must allow connections from Vercel (Network Access → `0.0.0.0/0`, since Vercel IPs are dynamic).
+Seed the cloud database once from your machine:
+
+```bash
+cd backend
+MONGODB_URI="<atlas uri>" .venv/Scripts/python seed.py      # Windows venv path; use .venv/bin/python on macOS/Linux
+```
+
+Deploy commands (after `vercel login`): `cd backend && vercel deploy --prod`, then `cd frontend && vercel deploy --prod`.

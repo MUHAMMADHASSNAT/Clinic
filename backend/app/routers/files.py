@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from ..config import get_settings
 from ..db import get_db
@@ -20,9 +20,13 @@ async def get_file(upload_id: str, user: CurrentUser):
         s = await db.sessions.find_one({"_id": up["session_id"]}, {"patient_id": 1})
         if not s or s["patient_id"] != user["_id"]:
             raise HTTPException(404, "File not found")
+    headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    media_type = up.get("mime_type", "application/octet-stream")
     base = get_settings().upload_dir.resolve()
     path = (base / up["file_path"]).resolve()
-    if base not in path.parents or not path.exists():
-        raise HTTPException(404, "File not found")
-    return FileResponse(path, media_type=up.get("mime_type", "application/octet-stream"),
-                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+    if base in path.parents and path.exists():
+        return FileResponse(path, media_type=media_type, headers=headers)
+    blob = await db.file_blobs.find_one({"_id": up["_id"]})
+    if blob:
+        return Response(content=bytes(blob["data"]), media_type=media_type, headers=headers)
+    raise HTTPException(404, "File not found")

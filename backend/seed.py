@@ -71,7 +71,7 @@ SAMPLES = [
 async def main(reset: bool) -> None:
     db = get_db()
     if reset:
-        for c in ("users", "questions", "sessions", "answers", "reports", "test_uploads"):
+        for c in ("users", "questions", "sessions", "answers", "reports", "test_uploads", "file_blobs"):
             await db[c].drop()
         print("Database wiped.")
     await ensure_indexes(db)

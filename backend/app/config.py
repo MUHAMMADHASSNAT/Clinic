@@ -31,6 +31,9 @@ class Settings(BaseSettings):
 
     upload_dir: Path = BASE_DIR / "uploads"
     max_upload_mb: int = 10
+    # "disk" keeps files only in UPLOAD_DIR. "mongo" also stores the bytes in MongoDB
+    # (needed on serverless hosts like Vercel, where the disk is temporary).
+    file_storage: str = "disk"
 
     @property
     def cors_list(self) -> list[str]:

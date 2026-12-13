@@ -1,5 +1,6 @@
 import uuid
 
+from bson import Binary
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 
 from ..config import get_settings
@@ -138,5 +139,7 @@ async def upload_test(session_id: str, patient: PatientUser, background: Backgro
         "size": len(data), "extracted_text": extracted, "analysis": None, "uploaded_at": now(),
     }
     res = await db.test_uploads.insert_one(upload)
+    if settings.file_storage == "mongo":
+        await db.file_blobs.insert_one({"_id": res.inserted_id, "data": Binary(bytes(data))})
     background.add_task(pipeline.run_lab, s["_id"], res.inserted_id)
     return {"status": "reprocessing", "upload_id": str(res.inserted_id)}

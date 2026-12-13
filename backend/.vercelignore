@@ -1,0 +1,7 @@
+tests/
+.venv/
+uploads/
+__pycache__/
+.pytest_cache/
+.env
+seed.py

@@ -13,3 +13,6 @@ __pycache__/
 # uploaded patient files
 backend/uploads/*
 !backend/uploads/.gitkeep
+
+# Vercel
+.vercel
