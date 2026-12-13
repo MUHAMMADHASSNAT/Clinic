@@ -174,6 +174,86 @@ Installing requires HTTPS on a real domain (localhost is allowed for testing).
 
 Interactive docs: http://localhost:8000/docs
 
+## Multi-agent specialists (optional, `MULTI_AGENT_ENABLED`)
+
+Turned off by default. With `MULTI_AGENT_ENABLED=false` the app works exactly as described above.
+With `MULTI_AGENT_ENABLED=true` in `backend/.env`:
+
+1. **Codi (triage)** asks the patient 2–4 extra questions after the doctor's questions, then routes the case:
+   `{primary_specialty, secondary_specialties[], urgency, routing_reason, confidence}`.
+   Confidence below 0.6 goes to General Physician. Children under 14 go to Pediatrician.
+   Emergency red flags (found in the patient's answers only) show the emergency screen at once and pin the case on the dashboard.
+2. **Specialist assistant** (one of 11, set in `backend/specialties.yaml`) asks 4–6 follow-up questions, searches
+   only its own knowledge base and writes a strict JSON report: conditions with likelihood, medicines, tests, advice,
+   red flags, `sources_used`. It checks allergies, age, pregnancy and current medicines, and it asks for weight before
+   any child dose. If several specialties are involved, a **Coordinator** merges their reports.
+3. **Safety reviewer** checks the report (allergy and drug conflicts, controlled substances, doses, unknown medicines).
+   The specialist gets one revision; anything still unsafe is removed and the report is flagged for manual review.
+4. **Doctor** approves, rejects or edits each medicine, can **re-route** to another specialty, and sees the agent trace.
+   The patient sees medicines only after the doctor approves the report.
+5. A **lab upload** re-runs the same specialist and makes a new report version.
+
+Everything is labelled *"Preliminary / AI-generated, for doctor review only."* The doctor has final authority.
+
+**Knowledge base (RAG)**: files live in `backend/knowledge/<specialty>/` (`.md`, `.txt`, `.pdf`). Doctors can upload
+more on the **Knowledge Base** page. Load the bundled files with:
+
+```bash
+cd backend
+python ingest.py            # add the files from backend/knowledge
+python ingest.py --reset    # delete all chunks and load them again
+python ingest.py --reindex  # re-embed existing documents (after changing the embedding model)
+```
+
+`seed.py` also loads them, plus 3 sample multi-agent reports. Search runs in this order and never crashes:
+1. **Atlas Vector Search**: used when the database is on Atlas, an embedding key is set, and this index exists on
+   `knowledge_chunks` (name from `ATLAS_VECTOR_INDEX`, default `knowledge_vector_index`):
+   ```json
+   { "fields": [
+       { "type": "vector", "path": "embedding", "numDimensions": 1536, "similarity": "cosine" },
+       { "type": "filter", "path": "specialty" } ] }
+   ```
+   `numDimensions` 1536 is for OpenAI `text-embedding-3-small`; use 1024 for Voyage, or 384 for the local `sentence-transformers` model.
+2. **Cosine similarity in the app** over stored embeddings (local MongoDB, or Atlas without the index).
+3. **Keyword search (BM25)** when no embeddings exist. This is what runs with no keys.
+
+Top 5 results (`RAG_TOP_K`) from the report's own specialty only.
+
+**Extra environment variables** (backend)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MULTI_AGENT_ENABLED` | `false` | Turns the whole feature on |
+| `VECTOR_BACKEND` | `auto` | `auto`, `atlas`, `cosine` or `keyword` |
+| `ATLAS_VECTOR_INDEX` | `knowledge_vector_index` | Atlas Vector Search index name |
+| `RAG_TOP_K` | `5` | Knowledge chunks per question |
+| `VOYAGE_API_KEY` | – | Voyage embeddings (`OPENAI_API_KEY` is used first if set; else local sentence-transformers if installed, else keyword) |
+| `EMBEDDING_MODEL` | auto | Override the embedding model name |
+
+**Extra API** (all return 404 while the flag is off, except `/features`)
+
+| Method | Path | Who |
+|---|---|---|
+| GET | `/features` | anyone |
+| POST | `/sessions/{id}/triage-message` · `/sessions/{id}/specialist-message` | owner patient |
+| GET | `/sessions/{id}/agent-trace` | doctor |
+| GET, POST | `/specialties` · PUT, DELETE `/specialties/{key}` | doctor (GET: signed in) |
+| POST | `/knowledge/upload` · `/knowledge/reindex` · GET `/knowledge`, `/knowledge/search` · DELETE `/knowledge/{doc_id}` | doctor |
+| POST | `/reports/{id}/medicines/{index}/approve` · `/reject` · `/modify` | doctor |
+| POST | `/reports/{id}/reroute` | doctor |
+
+**New pages**: `/doctor/knowledge` (Knowledge Base) and `/doctor/specialties` (turn specialties on or off, edit prompts
+and questions). The dashboard adds specialty badges, a specialty filter, a per-specialty chart and pinned emergencies.
+
+**What is mocked here**: with no `ANTHROPIC_API_KEY`, triage, specialists and the reviewer use rule-based logic from
+`specialties.yaml` and `formulary.yaml` (keywords → specialty, conditions, formulary medicines with real dose rules).
+With a key, they call Claude (`claude-opus-5-5`); bad JSON is retried once, then the case falls back to General
+Physician and is flagged for manual review. The safety checks in `clinical.py` and `reviewer.py` always run, with or
+without a key.
+
+**Test it**: `cd backend && pytest` (30 tests; the multi-agent tests are in `tests/test_multi_agent.py`). By hand: set the
+flag, run `python seed.py --reset`, sign in as the patient, say "I have a bad headache and nausea", and answer Codi.
+
 ## Folder structure
 
 ```
