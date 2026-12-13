@@ -65,6 +65,12 @@ def _kw_hits(text: str, keywords: list[str]) -> int:
     return sum(1 for k in keywords if k and re.search(rf"(?<![a-z]){re.escape(k.lower())}", t))
 
 
+def _first_position(text: str, keywords: list[str]) -> int:
+    t = text.lower()
+    found = [m.start() for k in keywords if k for m in [re.search(rf"(?<![a-z]){re.escape(k.lower())}", t)] if m]
+    return min(found) if found else 10_000
+
+
 def _urgency(qa: list[dict], flags: list[str]) -> str:
     if flags:
         return "emergency"
@@ -93,7 +99,9 @@ async def mock_route(qa: list[dict]) -> dict:
         if hits:
             scores[s["key"]] = hits
             distinct[s["key"]] = _kw_hits(all_text, s["trigger_keywords"])
-    ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
+    # ties go to the specialty whose keyword the patient mentioned first ("headache with nausea" -> neurology)
+    first_pos = {k: _first_position(complaint, next(s for s in specs if s["key"] == k)["trigger_keywords"]) for k in scores}
+    ranked = sorted(scores.items(), key=lambda kv: (-kv[1], first_pos[kv[0]]))
 
     if ranked:
         top_key, top = ranked[0]

@@ -7,6 +7,7 @@ from httpx import ASGITransport, AsyncClient
 from mongomock_motor import AsyncMongoMockClient
 
 os.environ["AI_MOCK_MODE"] = "true"
+os.environ["MULTI_AGENT_ENABLED"] = "false"  # tests turn it on explicitly (fixture `multi`)
 os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="hst-test-uploads-")
 
 from app import db as dbmod  # noqa: E402

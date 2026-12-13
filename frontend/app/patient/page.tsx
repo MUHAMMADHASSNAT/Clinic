@@ -177,7 +177,7 @@ export default function PatientPage() {
     }
   }
 
-  async function start() {
+  async function start(typingMode = typing) {
     if (questions.length === 0) return toast.error("The clinic hasn't set up any questions yet. Please try again later.");
     try {
       const s = await api.startSession();
@@ -186,7 +186,7 @@ export default function PatientPage() {
       setIndex(0);
       setChat(null);
       setSpecialistName(null);
-      autoListen.current = voice.support.listen && !typing;
+      autoListen.current = voice.support.listen && !typingMode;
       setStage("questions");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not start");
@@ -281,10 +281,10 @@ export default function PatientPage() {
                 I&apos;ll ask you {questions.length || "a few"} short questions about how you feel. It takes about 3 minutes. Your doctor will review everything.
               </p>
               <div className="mt-8 flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-                <Button size="xl" onClick={() => { setTyping(false); start(); }} disabled={!questions.length}>
+                <Button size="xl" onClick={() => { setTyping(false); start(false); }} disabled={!questions.length}>
                   <Mic /> Start talking
                 </Button>
-                <Button size="xl" variant="outline" onClick={() => { setTyping(true); start(); }} disabled={!questions.length}>
+                <Button size="xl" variant="outline" onClick={() => { setTyping(true); start(true); }} disabled={!questions.length}>
                   <Keyboard /> I&apos;d rather type
                 </Button>
               </div>

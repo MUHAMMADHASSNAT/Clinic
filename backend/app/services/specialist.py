@@ -102,7 +102,7 @@ async def next_question(spec: dict, qa: list[dict], profile: dict, asked_texts: 
 def _summary(qa: list[dict], spec_qa: list[dict], lab_text: str | None) -> str:
     base = mock_ai.mock_intake(qa)["symptoms_summary"]
     if spec_qa:
-        details = "; ".join(f"{x['question_text'].rstrip('?')}: {x['answer_text']}" for x in spec_qa[:6])
+        details = "; ".join(f"{x['question_text'].rstrip('?')}: {x['answer_text'].strip().rstrip('.')}" for x in spec_qa[:6])
         base += f" Specialist follow-up — {details}."
     if lab_text:
         base += " Lab report reviewed."

@@ -38,6 +38,7 @@ async def kb(client):
     (("Ali, 58", "Chest pain spreading to my left arm", "1 hour", "9", "Amlodipine", "None"), "cardiology", "emergency"),
     (("Hamza, 6 years old", "My child has fever since yesterday", "1 day", "5", "None", "None"), "pediatrics", None),
     (("Zara, 40", "I just feel unwell", "a while", "3", "None", "None"), "general", None),
+    (("Ali, 34", "Throbbing headache on the right side with nausea", "2 days", "7", "None", "None"), "neurology", None),
 ])
 async def test_routing(client, answers, expected, urgency):
     out, mode = await triage.route(qa(*answers))
