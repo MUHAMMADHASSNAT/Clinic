@@ -1,6 +1,6 @@
 "use client";
 import { motion } from "framer-motion";
-import { AlertTriangle, CheckCircle2, Clock, FlaskConical, HeartPulse, Phone, Stethoscope } from "lucide-react";
+import { AlertTriangle, CalendarClock, CheckCircle2, Clock, FlaskConical, HeartPulse, Phone, Pill, Stethoscope } from "lucide-react";
 import { Disclaimer } from "@/components/shared/disclaimer";
 import type { PatientReport } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -36,6 +36,11 @@ export function ResultCard({ report }: { report: PatientReport }) {
       </div>
 
       <div className="rounded-2xl border bg-card p-6 shadow-soft">
+        {report.multi_agent && report.specialty_name && (
+          <span className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800 dark:bg-sky-950/50 dark:text-sky-200">
+            <Stethoscope className="h-3.5 w-3.5" /> {report.specialty_name} Assistant
+          </span>
+        )}
         <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Summary for you</p>
         <p className="mt-2 text-lg leading-relaxed">{report.patient_friendly_summary}</p>
         <div className="mt-5 rounded-xl bg-teal-50/70 p-4 dark:bg-teal-950/30">
@@ -49,6 +54,8 @@ export function ResultCard({ report }: { report: PatientReport }) {
           </div>
         )}
       </div>
+
+      {report.multi_agent && report.plan && <TreatmentPlan plan={report.plan} />}
 
       <div className="flex items-start gap-4 rounded-2xl border bg-card p-5 shadow-soft">
         <div className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-xl", reviewed ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" : "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300")}>
@@ -67,5 +74,51 @@ export function ResultCard({ report }: { report: PatientReport }) {
 
       <Disclaimer />
     </motion.div>
+  );
+}
+
+type Plan = NonNullable<PatientReport["plan"]>;
+
+/** Shown only after the doctor approves a multi-agent report. */
+function TreatmentPlan({ plan }: { plan: Plan }) {
+  return (
+    <div className="rounded-2xl border border-emerald-200 bg-card p-6 shadow-soft dark:border-emerald-900">
+      <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+        <CheckCircle2 className="h-4 w-4" /> Your plan, approved by your doctor
+      </p>
+      {plan.medicines.length > 0 ? (
+        <ul className="mt-4 space-y-3">
+          {plan.medicines.map((m) => (
+            <li key={m.generic_name} className="rounded-xl bg-secondary/60 p-4">
+              <p className="flex items-center gap-2 font-semibold"><Pill className="h-4 w-4 text-primary" /> {m.generic_name}</p>
+              {m.purpose && <p className="mt-0.5 text-sm text-muted-foreground">For: {m.purpose}</p>}
+              <p className="mt-2 text-sm"><span className="font-medium">How much:</span> {m.dose_range} · {m.frequency}</p>
+              {m.duration && <p className="text-sm"><span className="font-medium">For how long:</span> {m.duration}</p>}
+              {m.doctor_note && <p className="mt-2 rounded-lg bg-card p-2 text-sm"><span className="font-semibold">Doctor:</span> {m.doctor_note}</p>}
+              {m.warnings.length > 0 && (
+                <ul className="mt-2 space-y-1 text-xs text-amber-800 dark:text-amber-300">
+                  {m.warnings.map((w) => <li key={w} className="flex gap-1.5"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> {w}</li>)}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 text-sm text-muted-foreground">No medicines were prescribed for this visit.</p>
+      )}
+      {plan.advice.length > 0 && (
+        <div className="mt-4">
+          <p className="text-sm font-semibold">Things that help</p>
+          <ul className="mt-1 space-y-1 text-sm">{plan.advice.map((a) => <li key={a}>• {a}</li>)}</ul>
+        </div>
+      )}
+      {plan.tests.length > 0 && (
+        <p className="mt-4 flex items-start gap-2 text-sm"><FlaskConical className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" /> Tests: {plan.tests.join(", ")}</p>
+      )}
+      {plan.follow_up && (
+        <p className="mt-2 flex items-start gap-2 text-sm"><CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-primary" /> Follow-up: {plan.follow_up}</p>
+      )}
+      {plan.disclaimer && <p className="mt-4 text-xs text-muted-foreground">{plan.disclaimer} Take medicines only as your doctor approved.</p>}
+    </div>
   );
 }

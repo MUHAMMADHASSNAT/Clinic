@@ -12,6 +12,9 @@ router = APIRouter(tags=["doctor: reports"])
 
 LIST_FIELDS = {
     "history": 0, "possible_conditions": 0, "lab_analysis": 0,
+    # multi-agent detail fields (only on the detail endpoint)
+    "specialist_reports": 0, "reviewer_notes": 0, "sources_used": 0, "suggested_medicines": 0, "conflicts": 0,
+    "non_drug_advice": 0,
 }
 
 

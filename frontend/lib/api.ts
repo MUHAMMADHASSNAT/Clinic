@@ -1,7 +1,8 @@
 "use client";
 import { clearAuth, getToken } from "./auth-storage";
 import type {
-  AuthResponse, Question, Report, ReportDetail, Role, Session, Stats, Urgency, User,
+  AgentLog, AuthResponse, ChatTurn, KnowledgeDoc, KnowledgeHit, Question, Report, ReportDetail, Role, Session, Specialty,
+  Stats, Urgency, User,
 } from "./types";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api").replace(/\/$/, "");
@@ -59,7 +60,7 @@ export const api = {
   reorderQuestions: (ids: string[]) => request<Question[]>("/questions/reorder", { method: "PUT", body: json({ ids }) }),
 
   // doctor: reports
-  reports: (params: { status?: string; urgency?: string; q?: string } = {}) => {
+  reports: (params: { status?: string; urgency?: string; q?: string; specialty?: string } = {}) => {
     const sp = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => v && sp.set(k, v));
     const qs = sp.toString();
@@ -85,6 +86,38 @@ export const api = {
     fd.append("file", file);
     return request<{ status: string; upload_id: string }>(`/sessions/${sid}/upload-test`, { method: "POST", body: fd });
   },
+
+  // multi-agent (only when the backend has MULTI_AGENT_ENABLED=true)
+  features: () => request<{ multi_agent_enabled: boolean }>("/features"),
+  triageMessage: (sid: string, message?: string) =>
+    request<ChatTurn>(`/sessions/${sid}/triage-message`, { method: "POST", body: json({ message: message ?? null }) }),
+  specialistMessage: (sid: string, message?: string) =>
+    request<ChatTurn>(`/sessions/${sid}/specialist-message`, { method: "POST", body: json({ message: message ?? null }) }),
+  agentTrace: (sid: string) => request<AgentLog[]>(`/sessions/${sid}/agent-trace`),
+  medicineAction: (rid: string, index: number, action: "approve" | "reject", doctor_note?: string) =>
+    request<Report>(`/reports/${rid}/medicines/${index}/${action}`, { method: "POST", body: json({ doctor_note }) }),
+  modifyMedicine: (rid: string, index: number, data: { dose_range?: string; frequency?: string; duration?: string; doctor_note?: string }) =>
+    request<Report>(`/reports/${rid}/medicines/${index}/modify`, { method: "POST", body: json(data) }),
+  reroute: (rid: string, specialty: string, reason?: string) =>
+    request<{ status: string }>(`/reports/${rid}/reroute`, { method: "POST", body: json({ specialty, reason }) }),
+  specialties: () => request<Specialty[]>("/specialties"),
+  createSpecialty: (data: Partial<Specialty> & { key: string; name: string }) => request<Specialty>("/specialties", { method: "POST", body: json(data) }),
+  updateSpecialty: (key: string, data: Partial<Specialty>) => request<Specialty>(`/specialties/${key}`, { method: "PUT", body: json(data) }),
+  deleteSpecialty: (key: string) => request<void>(`/specialties/${key}`, { method: "DELETE" }),
+  knowledge: (specialty?: string) =>
+    request<{ documents: KnowledgeDoc[]; search_backend: string; embedding_model: string | null }>(`/knowledge${specialty ? `?specialty=${specialty}` : ""}`),
+  uploadKnowledge: (specialty: string, file: File, title?: string) => {
+    const fd = new FormData();
+    fd.append("specialty", specialty);
+    if (title) fd.append("title", title);
+    fd.append("file", file);
+    return request<KnowledgeDoc>("/knowledge/upload", { method: "POST", body: fd });
+  },
+  deleteKnowledge: (id: string) => request<void>(`/knowledge/${id}`, { method: "DELETE" }),
+  reindexKnowledge: (specialty?: string) =>
+    request<{ documents: number; chunks: number; backend: string }>(`/knowledge/reindex${specialty ? `?specialty=${specialty}` : ""}`, { method: "POST" }),
+  searchKnowledge: (specialty: string, q: string) =>
+    request<KnowledgeHit[]>(`/knowledge/search?specialty=${encodeURIComponent(specialty)}&q=${encodeURIComponent(q)}`),
 
   // protected file -> object URL
   fileUrl: async (uploadId: string) => {
