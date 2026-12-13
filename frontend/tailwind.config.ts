@@ -31,10 +31,12 @@ const config: Config = {
         "ping-slow": { "75%, 100%": { transform: "scale(1.6)", opacity: "0" } },
         float: { "0%,100%": { transform: "translateY(0)" }, "50%": { transform: "translateY(-8px)" } },
         shimmer: { "100%": { transform: "translateX(100%)" } },
+        "pulse-ring": { "0%,100%": { boxShadow: "0 0 0 0 rgba(239,68,68,.35)" }, "50%": { boxShadow: "0 0 0 6px rgba(239,68,68,0)" } },
       },
       animation: {
         "ping-slow": "ping-slow 1.8s cubic-bezier(0,0,0.2,1) infinite",
         float: "float 6s ease-in-out infinite",
+        "pulse-ring": "pulse-ring 2s ease-in-out infinite",
       },
     },
   },

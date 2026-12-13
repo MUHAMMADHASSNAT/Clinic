@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Clock, PencilLine, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, PencilLine, Stethoscope, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { ReportStatus, Urgency } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -26,4 +26,13 @@ export function UrgencyBadge({ urgency, className }: { urgency: Urgency; classNa
     );
   }
   return <Badge variant={urgency} className={className}>{urgency} urgency</Badge>;
+}
+
+/** Specialist that produced a multi-agent report. */
+export function SpecialtyBadge({ name, className }: { name: string; className?: string }) {
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 dark:bg-sky-950/60 dark:text-sky-200", className)}>
+      <Stethoscope className="h-3 w-3" aria-hidden /> {name}
+    </span>
+  );
 }

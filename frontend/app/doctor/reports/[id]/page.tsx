@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "sonner";
 import {
   AlertTriangle, ArrowLeft, Bot, Check, CheckCircle2, ClipboardList, FlaskConical, History, Loader2, MessageSquareText,
-  PencilLine, Save, Sparkles, Stethoscope, ThumbsDown, X,
+  PencilLine, Save, Shuffle, Sparkles, Stethoscope, ThumbsDown, X,
 } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -19,9 +19,12 @@ import {
   AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Disclaimer } from "@/components/shared/disclaimer";
-import { StatusBadge, UrgencyBadge } from "@/components/shared/badges";
+import { SpecialtyBadge, StatusBadge, UrgencyBadge } from "@/components/shared/badges";
 import { PageTransition } from "@/components/shared/page-transition";
 import { FilePreview } from "@/components/doctor/file-preview";
+import {
+  AgentTrace, ConditionsCard, MedicinesCard, RerouteButton, ReviewerCard, RoutingCard, SourcesCard,
+} from "@/components/doctor/multi-agent-panel";
 import { api } from "@/lib/api";
 import type { ReportDetail, Urgency } from "@/lib/types";
 import { cn, formatDate, initials } from "@/lib/utils";
@@ -32,7 +35,10 @@ const KIND_LABEL: Record<string, { label: string; icon: typeof Bot; tone: string
   edited: { label: "Edited by doctor", icon: PencilLine, tone: "bg-indigo-500" },
   approved: { label: "Approved", icon: CheckCircle2, tone: "bg-emerald-500" },
   rejected: { label: "Disapproved", icon: ThumbsDown, tone: "bg-rose-500" },
+  rerouted: { label: "Re-routed to another specialist", icon: Shuffle, tone: "bg-sky-600" },
 };
+
+const STAGE_LABEL: Record<string, string> = { base: "Clinic questions", triage: "Codi's follow-up questions", specialist: "Specialist questions" };
 
 export default function ReportDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -120,6 +126,7 @@ export default function ReportDetailPage() {
             <h2 className="text-xl font-bold">{r.patient_name}</h2>
             <StatusBadge status={r.status} />
             <UrgencyBadge urgency={r.urgency} />
+            {r.specialty_name && <SpecialtyBadge name={r.specialty_name} />}
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             {r.patient?.email} · Submitted {formatDate(r.created_at)} · Version {r.version}
@@ -127,6 +134,7 @@ export default function ReportDetailPage() {
           </p>
         </div>
         <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto">
+          {r.multi_agent && <RerouteButton r={r} onDone={load} disabled={working || !!busy} />}
           <Button variant="outline" onClick={() => setEditing((e) => !e)} disabled={working}>
             {editing ? <><X /> Cancel edit</> : <><PencilLine /> Edit</>}
           </Button>
@@ -174,6 +182,7 @@ export default function ReportDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          {r.multi_agent && <RoutingCard r={r} />}
           {/* AI summary */}
           <Card>
             <CardHeader>
@@ -182,7 +191,7 @@ export default function ReportDetailPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <p className="leading-relaxed">{r.symptoms_summary}</p>
-              {!!r.possible_conditions?.length && (
+              {!r.multi_agent && !!r.possible_conditions?.length && (
                 <div>
                   <p className="mb-2 text-sm font-semibold">Possible conditions</p>
                   <ul className="grid gap-2 sm:grid-cols-2">
@@ -203,6 +212,10 @@ export default function ReportDetailPage() {
               )}
             </CardContent>
           </Card>
+
+          {r.multi_agent && <ConditionsCard r={r} />}
+          {r.multi_agent && <MedicinesCard r={r} onChange={load} locked={working} />}
+          {r.multi_agent && <ReviewerCard r={r} />}
 
           {/* Diagnosis + action (editable) */}
           <Card className={cn(editing && "ring-2 ring-primary/40")}>
@@ -316,6 +329,11 @@ export default function ReportDetailPage() {
               <ol className="space-y-4">
                 {r.answers.map((a, i) => (
                   <li key={a.id} className="space-y-1.5">
+                    {r.multi_agent && (i === 0 || (r.answers[i - 1]!.stage ?? "base") !== (a.stage ?? "base")) && (
+                      <p className="pt-1 text-xs font-semibold uppercase tracking-wide text-primary">
+                        {a.stage === "specialist" && r.specialty_name ? `${r.specialty_name} Assistant` : STAGE_LABEL[a.stage ?? "base"]}
+                      </p>
+                    )}
                     <div className="flex gap-2">
                       <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-bold text-primary">{i + 1}</span>
                       <p className="text-sm font-medium">{a.question_text}</p>
@@ -327,6 +345,9 @@ export default function ReportDetailPage() {
               </ol>
             </CardContent>
           </Card>
+
+          {r.multi_agent && <SourcesCard r={r} />}
+          {r.multi_agent && <AgentTrace sessionId={r.session_id} version={r.version} />}
 
           {/* History */}
           <Card>

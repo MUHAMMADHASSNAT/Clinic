@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { PageTransition, stagger } from "@/components/shared/page-transition";
 import { ReportList } from "@/components/doctor/report-list";
 import { ReportsChart } from "@/components/doctor/reports-chart";
+import { SpecialtyChart } from "@/components/doctor/specialty-chart";
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/lib/api";
 import type { Report, Stats } from "@/lib/types";
@@ -29,10 +30,17 @@ export default function Overview() {
   const { user } = useAuth();
   const [stats, setStats] = useState<Stats | null>(null);
   const [recent, setRecent] = useState<Report[] | null>(null);
+  const [names, setNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
     Promise.all([api.stats(), api.reports()])
-      .then(([s, r]) => { setStats(s); setRecent(r.slice(0, 5)); })
+      .then(([s, r]) => {
+        setStats(s);
+        setRecent(r.slice(0, 5));
+        if (s.per_specialty?.length) {
+          api.specialties().then((sp) => setNames(Object.fromEntries(sp.map((x) => [x.key, x.name])))).catch(() => {});
+        }
+      })
       .catch((e) => toast.error(e.message));
   }, []);
 
@@ -81,6 +89,18 @@ export default function Overview() {
           </CardHeader>
           <CardContent>{stats ? <ReportsChart data={stats.per_day} /> : <Skeleton className="h-64 w-full" />}</CardContent>
         </Card>
+
+        {!!stats?.per_specialty?.length && (
+          <Card className="xl:col-span-3 xl:order-last">
+            <CardHeader>
+              <CardTitle>Reports per specialty</CardTitle>
+              <CardDescription>Which specialist assistant handled each check-in</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <SpecialtyChart data={stats.per_specialty.map((p) => ({ name: names[p.specialty] ?? p.specialty, count: p.count }))} />
+            </CardContent>
+          </Card>
+        )}
 
         <Card className="xl:col-span-2">
           <CardHeader className="flex-row items-center justify-between space-y-0">

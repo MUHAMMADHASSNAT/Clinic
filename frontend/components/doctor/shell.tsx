@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { FileText, LayoutDashboard, ListChecks, LogOut, Settings } from "lucide-react";
+import { BookOpen, FileText, LayoutDashboard, ListChecks, LogOut, Settings, Stethoscope } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -11,6 +11,7 @@ import { Logo } from "@/components/shared/logo";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { InstallButton } from "@/components/shared/install-button";
 import { useAuth } from "@/hooks/use-auth";
+import { useFeatures } from "@/hooks/use-features";
 import { cn, initials } from "@/lib/utils";
 
 const NAV = [
@@ -19,11 +20,23 @@ const NAV = [
   { href: "/doctor/questions", label: "Set Questions", short: "Questions", icon: ListChecks },
   { href: "/doctor/settings", label: "Settings", short: "Settings", icon: Settings },
 ];
+// Shown only when the backend has MULTI_AGENT_ENABLED=true
+const MULTI_NAV = [
+  { href: "/doctor/knowledge", label: "Knowledge Base", short: "Library", icon: BookOpen },
+  { href: "/doctor/specialties", label: "Specialties", short: "Experts", icon: Stethoscope },
+];
 
 const isActive = (path: string, href: string) => (href === "/doctor" ? path === "/doctor" : path.startsWith(href));
 
+function useNav() {
+  const { multiAgent } = useFeatures();
+  if (!multiAgent) return NAV;
+  return [...NAV.slice(0, 3), ...MULTI_NAV, ...NAV.slice(3)];
+}
+
 function SideNav() {
   const path = usePathname();
+  const NAV = useNav();
   return (
     <nav className="space-y-1" aria-label="Doctor">
       {NAV.map((n) => {
@@ -45,9 +58,10 @@ function SideNav() {
 /** App-style bottom tab bar for phones and small tablets. */
 function BottomNav() {
   const path = usePathname();
+  const NAV = useNav();
   return (
     <nav aria-label="Doctor" className="glass fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] lg:hidden">
-      <ul className="mx-auto grid max-w-md grid-cols-4">
+      <ul className="mx-auto grid max-w-md" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>
         {NAV.map((n) => {
           const active = isActive(path, n.href);
           return (
@@ -72,7 +86,8 @@ function BottomNav() {
 export function DoctorShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const path = usePathname();
-  const title = NAV.find((n) => isActive(path, n.href))?.label ?? "Dashboard";
+  const nav = useNav();
+  const title = nav.find((n) => isActive(path, n.href))?.label ?? "Dashboard";
 
   return (
     <div className="bg-app min-h-screen">

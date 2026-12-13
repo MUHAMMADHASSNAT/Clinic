@@ -10,7 +10,8 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { PageTransition } from "@/components/shared/page-transition";
 import { ReportList } from "@/components/doctor/report-list";
 import { api } from "@/lib/api";
-import type { Report } from "@/lib/types";
+import { useFeatures } from "@/hooks/use-features";
+import type { Report, Specialty } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const STATUSES = [
@@ -28,6 +29,10 @@ function ReportsInner() {
   const pathname = usePathname();
   const status = params.get("status") ?? "";
   const urgency = params.get("urgency") ?? "";
+  const specialty = params.get("specialty") ?? "";
+  const { multiAgent } = useFeatures();
+  const [specialties, setSpecialties] = useState<Specialty[]>([]);
+  useEffect(() => { if (multiAgent) api.specialties().then(setSpecialties).catch(() => setSpecialties([])); }, [multiAgent]);
   const [q, setQ] = useState(params.get("q") ?? "");
   const [reports, setReports] = useState<Report[] | null>(null);
 
@@ -46,10 +51,10 @@ function ReportsInner() {
 
   useEffect(() => {
     setReports(null);
-    api.reports({ status, urgency, q: params.get("q") ?? "" }).then(setReports).catch((e) => { toast.error(e.message); setReports([]); });
-  }, [status, urgency, params]);
+    api.reports({ status, urgency, specialty, q: params.get("q") ?? "" }).then(setReports).catch((e) => { toast.error(e.message); setReports([]); });
+  }, [status, urgency, specialty, params]);
 
-  const filtered = status || urgency || params.get("q");
+  const filtered = status || urgency || specialty || params.get("q");
 
   return (
     <PageTransition className="space-y-5">
@@ -77,6 +82,13 @@ function ReportsInner() {
             className="h-10 w-full rounded-xl border border-input bg-card px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring sm:w-auto">
             {URGENCIES.map((u) => <option key={u.v} value={u.v}>{u.label}</option>)}
           </select>
+          {multiAgent && (
+            <select aria-label="Filter by specialty" value={specialty} onChange={(e) => setParam("specialty", e.target.value)}
+              className="h-10 w-full rounded-xl border border-input bg-card px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring sm:w-auto">
+              <option value="">Any specialty</option>
+              {specialties.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
+            </select>
+          )}
           {filtered && (
             <Button variant="ghost" size="sm" onClick={() => { setQ(""); router.replace(pathname); }}><RotateCcw /> Reset</Button>
           )}
