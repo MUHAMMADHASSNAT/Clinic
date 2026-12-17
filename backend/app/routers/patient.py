@@ -8,6 +8,7 @@ from ..db import get_db
 from ..models.schemas import DISCLAIMER, AnswerIn
 from ..security import CurrentUser, PatientUser
 from ..services import pipeline
+from ..services.language import DEFAULT_QUESTIONS_UR
 from ..services.report_extract import ALLOWED, extract_text, sniff_type
 from ..utils import now, oid, serialize
 
@@ -37,7 +38,9 @@ def _patient_plan(r: dict) -> dict:
 
 @router.get("/patient/questions")
 async def active_questions(_: PatientUser):
-    docs = await get_db().questions.find({"active": True}, {"text": 1, "order": 1}).sort("order", 1).to_list(200)
+    docs = await get_db().questions.find({"active": True}, {"text": 1, "text_ur": 1, "order": 1}).sort("order", 1).to_list(200)
+    for d in docs:  # Roman Urdu: the doctor's own version, else the built-in one for the default questions
+        d["text_ur"] = d.get("text_ur") or DEFAULT_QUESTIONS_UR.get(d["text"])
     return serialize(docs)
 
 

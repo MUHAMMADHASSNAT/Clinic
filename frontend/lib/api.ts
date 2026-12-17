@@ -55,7 +55,7 @@ export const api = {
   // doctor: questions
   questions: () => request<Question[]>("/questions"),
   createQuestion: (text: string, active = true) => request<Question>("/questions", { method: "POST", body: json({ text, active }) }),
-  updateQuestion: (id: string, data: { text?: string; active?: boolean }) => request<Question>(`/questions/${id}`, { method: "PUT", body: json(data) }),
+  updateQuestion: (id: string, data: { text?: string; text_ur?: string; active?: boolean }) => request<Question>(`/questions/${id}`, { method: "PUT", body: json(data) }),
   deleteQuestion: (id: string) => request<void>(`/questions/${id}`, { method: "DELETE" }),
   reorderQuestions: (ids: string[]) => request<Question[]>("/questions/reorder", { method: "PUT", body: json({ ids }) }),
 
@@ -89,10 +89,13 @@ export const api = {
 
   // multi-agent (only when the backend has MULTI_AGENT_ENABLED=true)
   features: () => request<{ multi_agent_enabled: boolean }>("/features"),
-  triageMessage: (sid: string, message?: string) =>
-    request<ChatTurn>(`/sessions/${sid}/triage-message`, { method: "POST", body: json({ message: message ?? null }) }),
-  specialistMessage: (sid: string, message?: string) =>
-    request<ChatTurn>(`/sessions/${sid}/specialist-message`, { method: "POST", body: json({ message: message ?? null }) }),
+  triageMessage: (sid: string, message?: string, language?: "en" | "ur") =>
+    request<ChatTurn>(`/sessions/${sid}/triage-message`, { method: "POST", body: json({ message: message ?? null, language: language ?? null }) }),
+  specialistMessage: (sid: string, message?: string, language?: "en" | "ur") =>
+    request<ChatTurn>(`/sessions/${sid}/specialist-message`, { method: "POST", body: json({ message: message ?? null, language: language ?? null }) }),
+  checkAnswer: (sid: string, question_id: string, answer_text: string, attempt: number, language: "en" | "ur") =>
+    request<{ ok: boolean; accept: boolean; question: string | null }>(`/sessions/${sid}/check-answer`,
+      { method: "POST", body: json({ question_id, answer_text, attempt, language }) }),
   agentTrace: (sid: string) => request<AgentLog[]>(`/sessions/${sid}/agent-trace`),
   medicineAction: (rid: string, index: number, action: "approve" | "reject", doctor_note?: string) =>
     request<Report>(`/reports/${rid}/medicines/${index}/${action}`, { method: "POST", body: json({ doctor_note }) }),

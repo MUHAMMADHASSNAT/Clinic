@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import re
 
+from .language import to_ascii_digits
 from .specialties import formulary
 
-CHILD_WORDS = re.compile(r"\b(my (child|son|daughter|baby|kid)|infant|toddler|newborn)\b", re.I)
+CHILD_WORDS = re.compile(r"\b(my (child|son|daughter|baby|kid)|infant|toddler|newborn|mera (beta|bacha|baccha)|meri (beti|bachi|bacchi)|mere (bache|bachay|bacche))\b", re.I)
 
 # Controlled / narcotic / sedative-hypnotic medicines: never suggested, always flagged.
 CONTROLLED = {
@@ -47,7 +48,7 @@ ALLERGY_CLASSES = {
     "ppi": ["omeprazole", "ppi", "esomeprazole", "pantoprazole"],
 }
 
-NEGATIVE = re.compile(r"^\s*(no|none|nil|nothing|not really|n/?a|no known|nope|na)\b", re.I)
+NEGATIVE = re.compile(r"^\s*(no|none|nil|nothing|not really|n/?a|no known|nope|na|nahi|nahin|nai|koi nahi|kuch nahi|ji nahi|نہیں|کوئی نہیں)(?![a-z])", re.I)
 
 CHECKS_PERFORMED = ["allergies", "age", "pregnancy", "current medications", "medical conditions"]
 
@@ -68,6 +69,7 @@ def _number(text: str) -> float | None:
 
 def extract_profile(qa: list[dict]) -> dict:
     """Pull age / weight / pregnancy / allergies / medications / conditions out of the transcript."""
+    qa = [{**x, "answer_text": to_ascii_digits(x["answer_text"])} for x in qa]
     all_text = "\n".join(f"{x['question_text']} {x['answer_text']}" for x in qa)
     answers_text = " ".join(x["answer_text"] for x in qa)
 
@@ -77,7 +79,7 @@ def extract_profile(qa: list[dict]) -> dict:
         m = re.search(r"(\d{1,2})\s*(month|mon)", age_ans, re.I)
         age = round(int(m.group(1)) / 12, 2) if m else _number(age_ans)
     if age is None:
-        m = re.search(r"(\d{1,3})\s*(?:years?|yrs?|year[- ]old|saal)", answers_text, re.I)
+        m = re.search(r"(\d{1,3})\s*(?:years?|yrs?|year[- ]old|saal|sal|baras|برس|سال)", answers_text, re.I)
         if m:
             age = float(m.group(1))
         else:
@@ -92,7 +94,7 @@ def extract_profile(qa: list[dict]) -> dict:
     if w_ans:
         weight = _number(w_ans)
     if weight is None:
-        m = re.search(r"(\d{1,3}(?:\.\d)?)\s*(?:kg|kgs|kilo)", answers_text, re.I)
+        m = re.search(r"(\d{1,3}(?:\.\d)?)\s*(?:kg|kgs|kilo|کلو)", answers_text, re.I)
         if m:
             weight = float(m.group(1))
     if weight is not None and not (1 <= weight <= 300):

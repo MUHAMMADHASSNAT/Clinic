@@ -40,7 +40,8 @@ async def agent_log(session_id: ObjectId, agent: str, action: str, detail: dict 
 async def load_qa(session_id: ObjectId) -> list[dict]:
     docs = await get_db().answers.find({"session_id": session_id}).sort("order", 1).to_list(500)
     return [{"question_text": a["question_text"], "answer_text": a["answer_text"],
-             "stage": a.get("stage", "base"), "specialty": a.get("specialty")} for a in docs]
+             "stage": a.get("stage", "base"), "specialty": a.get("specialty"),
+             "bank_id": a.get("bank_id"), "confirms": a.get("confirms"), "unclear": a.get("unclear", False)} for a in docs]
 
 
 def transcript(qa: list[dict]) -> str:

@@ -34,20 +34,40 @@ export class WebSpeechEngine implements VoiceEngine {
   private rec: SpeechRecognitionLike | null = null;
   private finalText = "";
   private voice: SpeechSynthesisVoice | null = null;
+  private ui: "en" | "ur" = "en";
+  /** language for speech recognition (what the patient says) */
+  private listenLang = "en-US";
 
   constructor(private lang = "en-US") {
     this.canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
     this.canListen = !!getRecognitionCtor();
+    this.listenLang = lang;
     if (this.canSpeak) {
-      const pick = () => {
-        const voices = window.speechSynthesis.getVoices();
-        this.voice =
-          voices.find((v) => /en-(US|GB)/i.test(v.lang) && /female|samantha|aria|jenny|google us english|zira/i.test(v.name)) ||
-          voices.find((v) => /^en/i.test(v.lang)) || null;
-      };
+      const pick = () => this.pickVoice();
       pick();
       window.speechSynthesis.onvoiceschanged = pick;
     }
+  }
+
+  private pickVoice() {
+    const voices = window.speechSynthesis.getVoices();
+    if (this.ui === "ur") {
+      // Roman Urdu text reads most naturally with a South Asian English voice.
+      this.voice = voices.find((v) => /en-(IN|PK)/i.test(v.lang)) || voices.find((v) => /^en/i.test(v.lang)) || null;
+      this.lang = this.voice?.lang || "en-IN";
+      return;
+    }
+    this.voice =
+      voices.find((v) => /en-(US|GB)/i.test(v.lang) && /female|samantha|aria|jenny|google us english|zira/i.test(v.name)) ||
+      voices.find((v) => /^en/i.test(v.lang)) || null;
+    this.lang = "en-US";
+  }
+
+  setLanguage(lang: "en" | "ur") {
+    this.ui = lang;
+    // Urdu speech is recognised as Urdu (the backend understands Urdu script and Roman Urdu).
+    this.listenLang = lang === "ur" ? "ur-PK" : "en-US";
+    if (this.canSpeak) this.pickVoice();
   }
 
   setCallbacks(cb: VoiceCallbacks) {
@@ -87,7 +107,7 @@ export class WebSpeechEngine implements VoiceEngine {
     this.stopSpeaking();
     this.rec?.abort();
     const rec = new Ctor();
-    rec.lang = this.lang;
+    rec.lang = this.listenLang;
     rec.continuous = true;
     rec.interimResults = true;
     this.finalText = "";

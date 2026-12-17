@@ -6,7 +6,7 @@ export type SessionStatus = "in_progress" | "processing" | "awaiting_test" | "re
 export interface User { id: string; name: string; email: string; role: Role; created_at?: string }
 export interface AuthResponse { access_token: string; token_type: string; user: User }
 
-export interface Question { id: string; text: string; order: number; active: boolean; doctor_id?: string; created_at?: string }
+export interface Question { id: string; text: string; text_ur?: string | null; order: number; active: boolean; doctor_id?: string; created_at?: string }
 
 /** Old reports use a word ("moderate"); multi-agent reports use a number 0-1. */
 export interface PossibleCondition {
@@ -17,7 +17,7 @@ export interface HistoryEntry {
   version: number; kind: string; by: string; at: string;
   diagnosis: string; recommended_action: string; urgency: Urgency; note?: string;
 }
-export interface Answer { id: string; question_id: string; question_text: string; answer_text: string; order: number; stage?: "triage" | "specialist"; specialty?: string | null }
+export interface Answer { id: string; question_id: string; question_text: string; answer_text: string; order: number; stage?: "triage" | "specialist"; specialty?: string | null; unclear?: boolean; question_shown?: string | null }
 export interface Upload { id: string; file_name: string; mime_type: string; size: number; extracted_text?: string; analysis?: unknown; uploaded_at: string }
 
 export interface Report {
@@ -67,7 +67,9 @@ export interface KnowledgeDoc {
 export interface KnowledgeHit { doc_id: string; specialty: string; title: string; chunk: number; text: string; score: number; method: string }
 export interface ChatTurn {
   stage: "triage" | "handoff" | "specialist" | "ready" | "emergency";
-  question?: string | null; number?: number | null; max?: number; message?: string; red_flags?: string[];
+  question?: string | null; question_en?: string | null; number?: number | null; max?: number; message?: string; red_flags?: string[];
+  /** true when Codi is asking the same question again because the answer was unclear */
+  reask?: boolean; language?: "en" | "ur";
   routing?: { primary_specialty: string; primary_name: string; secondary_specialties: string[]; urgency: Urgency };
   specialty?: { key: string; name: string };
 }

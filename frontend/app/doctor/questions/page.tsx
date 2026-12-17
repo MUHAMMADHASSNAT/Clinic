@@ -30,9 +30,10 @@ function Row({ q, index, selected, onSelect, onChange, onDelete }: {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: q.id });
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(q.text);
+  const [textUr, setTextUr] = useState(q.text_ur ?? "");
   const [saving, setSaving] = useState(false);
 
-  async function save(patch: { text?: string; active?: boolean }) {
+  async function save(patch: { text?: string; text_ur?: string; active?: boolean }) {
     setSaving(true);
     try {
       const updated = await api.updateQuestion(q.id, patch);
@@ -58,15 +59,22 @@ function Row({ q, index, selected, onSelect, onChange, onDelete }: {
       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary/10 text-sm font-bold text-primary">{index + 1}</span>
       <div className="min-w-0 flex-1 basis-[calc(100%-5.5rem)] sm:basis-auto">
         {editing ? (
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim().length >= 3) save({ text }); }}>
-            <Input autoFocus value={text} onChange={(e) => setText(e.target.value)} aria-label="Question text" maxLength={300} className="h-9" />
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim().length >= 3) save({ text, text_ur: textUr.trim() }); }}>
+            <div className="flex flex-1 flex-col gap-1.5">
+              <Input autoFocus value={text} onChange={(e) => setText(e.target.value)} aria-label="Question text" maxLength={300} className="h-9" />
+              <Input value={textUr} onChange={(e) => setTextUr(e.target.value)} aria-label="Roman Urdu version (optional)" maxLength={300} className="h-9"
+                placeholder="Roman Urdu (optional), e.g. Kya aap ko khansi hai?" />
+            </div>
             <Button size="icon" className="h-9 w-9 shrink-0" type="submit" disabled={saving || text.trim().length < 3} aria-label="Save">
               {saving ? <Loader2 className="animate-spin" /> : <Check />}
             </Button>
-            <Button size="icon" variant="ghost" className="h-9 w-9 shrink-0" type="button" onClick={() => { setText(q.text); setEditing(false); }} aria-label="Cancel"><X /></Button>
+            <Button size="icon" variant="ghost" className="h-9 w-9 shrink-0" type="button" onClick={() => { setText(q.text); setTextUr(q.text_ur ?? ""); setEditing(false); }} aria-label="Cancel"><X /></Button>
           </form>
         ) : (
-          <p className="text-sm font-medium leading-snug">{q.text}</p>
+          <>
+            <p className="text-sm font-medium leading-snug">{q.text}</p>
+            {q.text_ur && <p className="mt-0.5 text-xs italic text-muted-foreground">{q.text_ur}</p>}
+          </>
         )}
       </div>
       {!editing && (

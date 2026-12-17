@@ -23,6 +23,8 @@ class TriageOutput(BaseModel):
 
 class NextQuestion(BaseModel):
     question: str = Field(default="", max_length=400)
+    question_en: str = Field(default="", max_length=400)  # English version when `question` is in Roman Urdu
+    target: str = Field(default="", max_length=200)  # what the question is trying to find out
     done: bool = False
 
 
@@ -66,10 +68,20 @@ class ReviewOutput(BaseModel):
 
 
 # ---------- request bodies ----------
+class AnswerCheckIn(BaseModel):
+    """Check an answer to one of the clinic's base questions before saving it."""
+
+    question_id: str = Field(min_length=1, max_length=64)
+    answer_text: str = Field(default="", max_length=2000)
+    attempt: int = Field(default=0, ge=0, le=10)  # how many times this question was already re-asked
+    language: Literal["en", "ur"] | None = None
+
+
 class ChatMessageIn(BaseModel):
     """Answer to the last question Codi asked (empty to start / fetch the next question)."""
 
     message: str | None = Field(default=None, max_length=2000)
+    language: Literal["en", "ur"] | None = None  # "ur" = Roman Urdu questions
 
     @field_validator("message")
     @classmethod

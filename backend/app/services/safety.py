@@ -2,6 +2,8 @@
 regardless of what the LLM (or the mock) produced."""
 import re
 
+from .language import with_glosses
+
 EMERGENCY_PATTERNS = {
     "chest pain": r"chest (pain|tightness|pressure|discomfort)|(pain|tightness|pressure|heaviness) in (my |the )?chest|chest (is |feels )?(tight|heavy|hurts)|heart attack",
     "breathing trouble": r"(can'?t|cannot|unable to|hard to|difficulty|trouble) breath|shortness of breath|short of breath|breathless|not able to breathe|choking",
@@ -20,11 +22,12 @@ EMERGENCY_ADVICE = (
 def answers_only(qa: list[dict]) -> str:
     """Patient answers only. Red flags must be detected in what the patient said, not in question
     text (a question like "any trouble breathing?" must not trigger an emergency by itself)."""
-    return "\n".join(x["answer_text"] for x in qa)
+    # `confirms` holds the red flag a "yes" confirmed (e.g. "yes" to "any thoughts of harming yourself?")
+    return "\n".join(x["answer_text"] + (f" ({x['confirms']})" if x.get("confirms") else "") for x in qa)
 
 
 def detect_red_flags(text: str) -> list[str]:
-    t = text.lower()
+    t = with_glosses(text).lower()  # Roman Urdu / Urdu answers too ("seene mein dard")
     return [label for label, pat in EMERGENCY_PATTERNS.items() if re.search(pat, t)]
 
 

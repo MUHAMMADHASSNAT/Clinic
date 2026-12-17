@@ -13,6 +13,7 @@ import re
 from ..models.agents import NextQuestion, TriageOutput
 from . import llm
 from .clinical import extract_profile, profile_summary
+from .language import with_glosses
 from .safety import answers_only, detect_red_flags
 from .specialties import FALLBACK, all_specialties
 
@@ -25,12 +26,19 @@ EMERGENCY_SPECIALTY = {
     "loss of consciousness": "neurology", "suicidal thoughts": "psychiatry", "severe bleeding": FALLBACK,
 }
 
-MOCK_QUESTIONS = [
-    "Can you tell me a bit more about the main problem — where exactly is it, and what does it feel like?",
-    "Did it start suddenly or slowly, and is it getting better, worse or staying the same?",
-    "Do you have any other symptoms with it, such as fever, vomiting, cough, rash, dizziness or trouble breathing?",
+MOCK_ITEMS = [
+    {"id": "codi_detail", "en": "Can you tell me a bit more about the main problem — where exactly is it, and what does it feel like?",
+     "ur": "Apni asal takleef ke baare mein thora aur batayein — yeh bilkul kahan hai, aur kaisi mehsoos hoti hai?"},
+    {"id": "codi_course", "en": "Did it start suddenly or slowly, and is it getting better, worse or staying the same?",
+     "ur": "Kya yeh achanak shuru hua ya aahista aahista, aur kya behtar ho raha hai, bigar raha hai ya waisa hi hai?",
+     "known_if": ["sudden", "slowly", "gradually", "getting worse", "getting better"]},
+    {"id": "codi_other", "en": "Do you have any other symptoms with it, such as fever, vomiting, cough, rash, dizziness or trouble breathing?",
+     "ur": "Kya saath mein koi aur takleef bhi hai, jaise bukhar, ulti, khansi, daane, chakkar ya saans ki takleef?"},
 ]
-AGE_QUESTION = "How old is the patient? If it is a child, please also tell me their weight in kilograms."
+AGE_ITEM = {"id": "codi_age", "en": "How old is the patient? If it is a child, please also tell me their weight in kilograms.",
+            "ur": "Mareez ki umar kya hai? Agar bacha hai to us ka wazan kilo mein bhi batayein."}
+MOCK_QUESTIONS = [q["en"] for q in MOCK_ITEMS]
+AGE_QUESTION = AGE_ITEM["en"]
 
 TRIAGE_SYSTEM = """You are Codi, the master triage agent of a clinic. You ask short, simple clarifying questions
 about the patient's main complaint (one at a time) and then route the patient to the right specialist.
@@ -86,8 +94,8 @@ async def mock_route(qa: list[dict]) -> dict:
     specs = [s for s in await all_specialties(include_disabled=False)]
     keys = {s["key"] for s in specs}
     profile = extract_profile(qa)
-    all_text = " ".join(x["answer_text"] for x in qa)
-    complaint = complaint_text(qa)
+    all_text = with_glosses(" ".join(x["answer_text"] for x in qa))
+    complaint = with_glosses(complaint_text(qa))
     flags = detect_red_flags(answers_only(qa))
 
     scores: dict[str, int] = {}
@@ -171,28 +179,48 @@ async def route(qa: list[dict]) -> tuple[dict, str]:
     return await mock_route(qa), "mock"
 
 
-async def next_question(qa: list[dict], asked: int) -> str | None:
-    """Next clarifying question, or None when triage has enough information."""
-    if asked >= MAX_Q:
+def _similar(a: str, b: str) -> bool:
+    ta, tb = set(re.findall(r"[a-z]{3,}", a.lower())), set(re.findall(r"[a-z]{3,}", b.lower()))
+    return bool(ta and tb) and len(ta & tb) / len(ta | tb) >= 0.6
+
+
+async def next_question_item(qa: list[dict], asked: list[dict], lang: str | None = None) -> dict | None:
+    """Next clarifying question as {id, en, ur}, or None when triage has enough information.
+    Never repeats a question, and skips one the patient has already answered in their own words."""
+    n = len(asked)
+    if n >= MAX_Q:
         return None
     profile = extract_profile(qa)
-    if asked >= MIN_Q:
+    if n >= MIN_Q:
         # stop early when the routing is already clear and the age is known
         probe = await mock_route(qa)
         if probe["confidence"] >= 0.8 and profile.get("age") is not None:
             return None
+    asked_ids = {a.get("id") for a in asked}
+    asked_en = [a.get("en", "") for a in asked]
     if llm.engine() != "mock":
-        prompt = (f"Intake transcript so far:\n{_transcript(qa)}\n\nYou have asked {asked} clarifying question(s); "
-                  f"ask between {MIN_Q} and {MAX_Q} in total. If you already know enough to route the patient, set done=true. "
-                  "Otherwise ask ONE short, simple question about the main complaint (not already answered).")
+        language = "Roman Urdu (Urdu written in English letters, simple words)" if lang == "ur" else "simple English"
+        prompt = (f"Intake transcript so far:\n{_transcript(qa)}\n\nAlready asked: {asked_en}\n"
+                  f"You have asked {n} clarifying question(s); ask between {MIN_Q} and {MAX_Q} in total. If you already know "
+                  "enough to route the patient, set done=true. Otherwise ask ONE short, simple question about the main complaint "
+                  f"that is not already answered or asked. Write `question` in {language} and `question_en` in English.")
         res = await llm.complete_json("Master Triage Agent (Codi)", TRIAGE_SYSTEM, prompt, NextQuestion,
-                                      '{"question": str, "done": bool}')
+                                      '{"question": str, "question_en": str, "done": bool}')
         if res is not None:
-            if res.done and asked >= MIN_Q:
+            if res.done and n >= MIN_Q:
                 return None
-            if res.question.strip():
-                return res.question.strip()
-    bank = list(MOCK_QUESTIONS)
+            en = (res.question_en or res.question).strip()
+            if en and not any(_similar(en, a) for a in asked_en):
+                return {"id": f"codi_llm_{n + 1}", "en": en, "ur": res.question.strip() if lang == "ur" else None}
+    said = with_glosses(" ".join(x["answer_text"] for x in qa)).lower()
+    bank = [q for q in MOCK_ITEMS if not (q.get("known_if") and any(k in said for k in q["known_if"]))]
     if profile.get("age") is None:
-        bank.append(AGE_QUESTION)
-    return bank[asked] if asked < len(bank) else None
+        bank.append(AGE_ITEM)
+    remaining = [q for q in bank if q["id"] not in asked_ids and q["en"] not in asked_en]
+    return remaining[0] if remaining else None
+
+
+async def next_question(qa: list[dict], asked: int) -> str | None:
+    """Backward-compatible helper (question text only)."""
+    item = await next_question_item(qa, [{"id": q["id"], "en": q["en"]} for q in (MOCK_ITEMS + [AGE_ITEM])[:asked]])
+    return item["en"] if item else None

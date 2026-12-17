@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException
 from ..db import get_db
 from ..models.schemas import QuestionIn, QuestionUpdate, ReorderIn
 from ..security import DoctorUser
+from ..services.language import DEFAULT_QUESTIONS_UR
 from ..utils import now, oid, serialize
 
 router = APIRouter(prefix="/questions", tags=["doctor: questions"])
@@ -15,6 +16,8 @@ router = APIRouter(prefix="/questions", tags=["doctor: questions"])
 @router.get("")
 async def list_questions(_: DoctorUser):
     docs = await get_db().questions.find().sort([("order", 1), ("created_at", 1)]).to_list(500)
+    for d in docs:  # show the built-in Roman Urdu version of the default questions
+        d["text_ur"] = d.get("text_ur") or DEFAULT_QUESTIONS_UR.get(d["text"])
     return serialize(docs)
 
 
@@ -24,6 +27,8 @@ async def create_question(body: QuestionIn, doctor: DoctorUser):
     last = await db.questions.find().sort("order", -1).limit(1).to_list(1)
     order = (last[0]["order"] + 1) if last else 0
     doc = {"doctor_id": doctor["_id"], "text": body.text, "order": order, "active": body.active, "created_at": now()}
+    if body.text_ur and body.text_ur.strip():
+        doc["text_ur"] = " ".join(body.text_ur.split())
     res = await db.questions.insert_one(doc)
     doc["_id"] = res.inserted_id
     return serialize(doc)
@@ -49,6 +54,8 @@ async def update_question(question_id: str, body: QuestionUpdate, _: DoctorUser)
     changes = body.model_dump(exclude_none=True)
     if "text" in changes:
         changes["text"] = " ".join(changes["text"].split())
+    if "text_ur" in changes:
+        changes["text_ur"] = " ".join(changes["text_ur"].split())
     if not changes:
         raise HTTPException(400, "Nothing to update")
     db = get_db()

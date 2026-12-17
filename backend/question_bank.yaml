@@ -1,0 +1,530 @@
+# Adaptive question bank for the specialist agents (used in mock mode, and given to the LLM as guidance).
+#
+# The specialist does not read these in order. Before every question it:
+#   1. scores the specialty's conditions from everything the patient has said so far,
+#   2. skips questions whose answer is already known (`known_if`) or already asked,
+#   3. asks the question that best separates the most likely conditions (`evidence`),
+#      and always asks `safety: true` questions before finishing.
+# Answers update the condition scores, so the next question follows the patient's own story.
+#
+# Fields
+#   id        unique id
+#   en / ur   English / Roman Urdu text
+#   safety    true -> must be asked before the specialist finishes (red-flag screening)
+#   known_if  skip the question if the patient already said one of these (English or Roman Urdu)
+#   evidence  how the answer changes condition scores (condition names are matched by prefix):
+#               yes: {Condition: points}   no: {Condition: points}
+#               match: [{any: [words], add: {Condition: points}}]
+#   yes_flag  a "yes" to this question is an emergency red flag (same labels as safety.py)
+
+general:
+  - id: gen_course
+    en: When did this start, and is it getting better, worse or staying the same?
+    ur: Yeh kab shuru hua, aur kya behtar ho raha hai, bigar raha hai ya waisa hi hai?
+    known_if: [getting worse, getting better, same as before, behtar, bigar]
+    evidence:
+      match:
+        - {any: [weeks, months, mahine, hafte, long time], add: {Fatigue: 2}}
+        - {any: [days, din, yesterday, kal], add: {Viral fever: 1}}
+  - id: gen_infection
+    en: Do you also have a sore throat, runny nose, cough or body aches?
+    ur: Kya saath mein gala kharab, naak behna, khansi ya jism mein dard bhi hai?
+    known_if: [sore throat, runny nose, body ache, cough]
+    evidence:
+      yes: {Viral fever: 3}
+      no: {Viral fever: -1, Fatigue: 1}
+  - id: gen_energy
+    en: Do you feel tired or weak most of the day, even after resting?
+    ur: Kya aap din ka zyada hissa thakan ya kamzori mehsoos karte hain, aaram ke baad bhi?
+    known_if: [tired, fatigue, weakness, thakan, kamzori]
+    evidence:
+      yes: {Fatigue: 3}
+      no: {Fatigue: -1}
+  - id: gen_appetite
+    en: Has your appetite or weight changed recently?
+    ur: Kya haal hi mein aap ki bhook ya wazan mein koi tabdeeli aayi hai?
+    known_if: [weight loss, weight gain, appetite, bhook]
+    evidence:
+      yes: {Fatigue: 2}
+  - id: gen_contacts
+    en: Is anyone at home or work sick with similar symptoms, or have you travelled recently?
+    ur: Kya ghar ya kaam par kisi aur ko bhi aisi takleef hai, ya aap ne haal hi mein safar kiya hai?
+    evidence:
+      yes: {Viral fever: 2}
+  - id: gen_sleep
+    en: How are you sleeping, and are you able to do your daily work?
+    ur: Aap ki neend kaisi hai, aur kya aap rozana ka kaam kar pa rahe hain?
+    known_if: [insomnia, can't sleep, neend]
+    evidence:
+      match:
+        - {any: [poor, bad, not able, nahi, kam, can't sleep, insomnia, stress], add: {Fatigue: 2}}
+  - id: gen_danger
+    en: Have you had very high fever with confusion, a stiff neck, a new rash or trouble breathing?
+    ur: Kya bohat tez bukhar ke saath behosh-pan, gardan akarna, naye daane ya saans ki takleef hui hai?
+    safety: true
+
+neurology:
+  - id: neu_side
+    en: Where exactly is the pain — one side, both sides, the front or the back of the head?
+    ur: Dard bilkul kahan hai — sar ki ek taraf, dono taraf, aage ya peeche?
+    known_if: [one side, both sides, ek taraf, dono taraf, forehead, back of the head]
+    evidence:
+      match:
+        - {any: [one side, left side, right side, ek taraf, half, aadha], add: {Migraine: 3}}
+        - {any: [both sides, band, all over, dono taraf, poora, forehead, back of the head], add: {Tension: 3}}
+  - id: neu_character
+    en: What does the pain feel like — throbbing like a heartbeat, or a tight band or pressure?
+    ur: Dard kaisa lagta hai — dil ki dhadkan jaisa dhak dhak, ya sar ke gird patti jaisa dabao?
+    known_if: [throbbing, pulsing, pressure, tight, band]
+    evidence:
+      match:
+        - {any: [throbbing, pulsing, pounding, heartbeat, dhak, tapakta, dhadak], add: {Migraine: 3}}
+        - {any: [tight, band, pressure, squeezing, heavy, dabao, patti, bhaari], add: {Tension: 3}}
+  - id: neu_light
+    en: Does light or noise make the headache worse?
+    ur: Kya roshni ya shor se sar dard barh jata hai?
+    known_if: [light, noise, roshni, shor]
+    evidence:
+      yes: {Migraine: 3}
+      no: {Tension: 1}
+  - id: neu_aura_nausea
+    en: Before or during the headache, do you see flashing lights or zig-zag lines, or feel sick?
+    ur: Sar dard se pehle ya dauran, kya aankhon ke aage chamak ya tedhi lakeerein nazar aati hain, ya ji matlata hai?
+    known_if: [flashing, zig-zag, aura, nausea, vomiting, matli, ulti]
+    evidence:
+      yes: {Migraine: 3}
+      no: {Tension: 1}
+  - id: neu_stress
+    en: Is it worse with stress, long screen time or poor sleep?
+    ur: Kya pareshani, zyada der screen dekhne ya neend kam hone se barhta hai?
+    evidence:
+      yes: {Tension: 2}
+  - id: neu_spin
+    en: Do you feel the room spinning, especially when you turn your head or get out of bed?
+    ur: Kya aap ko kamra ghoomta mehsoos hota hai, khaas taur par sar ghumane ya bistar se uthne par?
+    known_if: [spinning, spins, vertigo, ghoomta]
+    evidence:
+      yes: {Benign positional: 4}
+      no: {Benign positional: -2}
+  - id: neu_onset
+    en: Did it start suddenly, like a thunderclap, or slowly over time?
+    ur: Kya yeh achanak bijli ki tarah shuru hua, ya aahista aahista?
+    known_if: [sudden, thunderclap, slowly, gradual, achanak, aahista]
+    safety: true
+  - id: neu_focal
+    en: Have you had any weakness, numbness, confusion or trouble speaking?
+    ur: Kya kabhi kamzori, jism sunn hona, uljhan ya bolne mein mushkil hui hai?
+    safety: true
+    yes_flag: stroke signs
+
+dermatology:
+  - id: der_where
+    en: Where on your body is the rash, and is it spreading?
+    ur: Daane jism par kahan hain, aur kya phail rahe hain?
+    known_if: [arm, leg, face, groin, toes, feet, back, chest, hands]
+    evidence:
+      match:
+        - {any: [groin, between toes, feet, foot, thigh, raan, paon], add: {Fungal: 3}}
+        - {any: [hands, elbow, knee, folds, cheeks], add: {Eczema: 2}}
+        - {any: [where the cream, watch, belt, neck, hands], add: {Allergic: 1}}
+  - id: der_look
+    en: What does it look like — red round rings with a clear centre, dry scaly patches, or itchy red bumps?
+    ur: Yeh kaisa dikhta hai — gol chhalle jin ka beech saaf ho, khushk chhilke wale dhabbe, ya kharish wale laal daane?
+    known_if: [ring, scaly, bumps, hives]
+    evidence:
+      match:
+        - {any: [ring, round, circle, gol, chhalla, daad], add: {Fungal: 4}}
+        - {any: [dry, scaly, flaky, rough, khushk, chhilka], add: {Eczema: 3}}
+        - {any: [bumps, hives, welts, red, raised, daane, laal], add: {Allergic: 2}}
+  - id: der_trigger
+    en: Have you started any new soap, cream, detergent, food or medicine in the last two weeks?
+    ur: Kya pichle do hafton mein koi naya sabun, cream, surf, khana ya dawai shuru ki hai?
+    known_if: [new soap, cream, detergent]
+    evidence:
+      yes: {Allergic: 4}
+      no: {Allergic: -1}
+  - id: der_itch
+    en: Is it itchy, painful or burning?
+    ur: Kya is mein kharish, dard ya jalan hai?
+    known_if: [itch, itchy, kharish, khujli]
+    evidence:
+      match:
+        - {any: [itch, itchy, kharish, khujli], add: {Allergic: 1, Eczema: 1, Fungal: 1}}
+  - id: der_history
+    en: Have you had dry, itchy skin since childhood, or do you have asthma or hay fever?
+    ur: Kya bachpan se jild khushk aur kharish wali rehti hai, ya aap ko dama ya mausami allergy hai?
+    evidence:
+      yes: {Eczema: 3}
+  - id: der_contacts
+    en: Does anyone at home have a similar rash, or do you share towels?
+    ur: Kya ghar mein kisi aur ko bhi aise daane hain, ya aap tolia share karte hain?
+    evidence:
+      yes: {Fungal: 2}
+  - id: der_danger
+    en: Do you have fever, blisters, peeling skin, or sores in your mouth or eyes?
+    ur: Kya bukhar, chhale, jild utarna, ya munh ya aankhon mein zakhm hain?
+    safety: true
+
+cardiology:
+  - id: car_racing
+    en: Do you feel your heart racing, pounding or skipping beats?
+    ur: Kya aap ka dil tez dhadakta, zor se dhadakta ya dhadkan chhoot-ti mehsoos hoti hai?
+    known_if: [palpitations, racing heart, pounding, dhadkan]
+    evidence:
+      yes: {Palpitations: 4}
+      no: {Palpitations: -2}
+  - id: car_bp
+    en: Have you been told your blood pressure is high, or do you check it at home? What is the reading?
+    ur: Kya kabhi bataya gaya ke aap ka blood pressure high hai, ya ghar par check karte hain? Reading kya aati hai?
+    known_if: [blood pressure, bp]
+    evidence:
+      yes: {High blood pressure: 4}
+      match:
+        - {any: [high, "140", "150", "160", "170", "180", zyada], add: {High blood pressure: 2}}
+  - id: car_exertion
+    en: Does the discomfort come on with walking or climbing stairs and ease with rest?
+    ur: Kya chalne ya seerhiyan chadhne se takleef hoti hai aur aaram se theek ho jati hai?
+    evidence:
+      yes: {Possible acute coronary: 3}
+  - id: car_headache
+    en: Do you get headaches at the back of the head, blurred vision or nosebleeds?
+    ur: Kya sar ke peeche dard, nazar dhundli hona ya naak se khoon aata hai?
+    evidence:
+      yes: {High blood pressure: 2}
+  - id: car_triggers
+    en: Is it linked to tea, coffee, energy drinks, stress or poor sleep?
+    ur: Kya yeh chai, coffee, energy drink, pareshani ya kam neend se juda hai?
+    evidence:
+      yes: {Palpitations: 2}
+  - id: car_risk
+    en: Do you smoke, or have diabetes, high cholesterol, or family members with early heart disease?
+    ur: Kya aap cigarette peete hain, ya sugar, cholesterol, ya ghar mein kam umar mein dil ki bimari hai?
+    evidence:
+      yes: {Possible acute coronary: 2, High blood pressure: 1}
+  - id: car_faint
+    en: Have you fainted, nearly fainted, or felt chest pain with sweating or pain going to the arm or jaw?
+    ur: Kya aap behosh hue, behoshi jaisi halat hui, ya seene mein dard ke saath paseena ya baazu/jabre tak dard gaya?
+    safety: true
+    yes_flag: chest pain
+    evidence:
+      yes: {Possible acute coronary: 4}
+  - id: car_swelling
+    en: Have you noticed swelling in your feet or ankles, or breathlessness when lying flat?
+    ur: Kya pairon ya takhnon mein sujan hai, ya seedha letne par saans phoolti hai?
+    safety: true
+
+gastroenterology:
+  - id: gas_where
+    en: Where is the pain — upper stomach, around the belly button, or lower down?
+    ur: Dard kahan hai — pait ke upar, naaf ke aas paas, ya neeche?
+    known_if: [upper stomach, lower, belly button, naaf]
+    evidence:
+      match:
+        - {any: [upper, top, chest, burning, upar, oopar, seene], add: {Gastritis: 3}}
+        - {any: [all over, around, belly button, cramps, naaf, marod], add: {Acute gastroenteritis: 2}}
+        - {any: [lower, neeche, left lower], add: {Functional constipation: 2}}
+  - id: gas_food
+    en: Is it related to food — worse after eating spicy or oily food, or when lying down after meals?
+    ur: Kya yeh khane se juda hai — masaledar ya ghee wala khana khane ke baad, ya khana kha kar letne se barhta hai?
+    known_if: [after food, after eating, khane ke baad]
+    evidence:
+      yes: {Gastritis: 3}
+  - id: gas_stools
+    en: How many times have you had loose motions or vomited today?
+    ur: Aaj kitni dafa dast ya ulti hui hai?
+    evidence:
+      match:
+        - {any: ["2", "3", "4", "5", "6", "7", "8", "9", "10", many, kai, bohat, several, times, dafa, bar], add: {Acute gastroenteritis: 3}}
+        - {any: [none, no, nahi, zero, "0"], add: {Acute gastroenteritis: -2}}
+  - id: gas_hard
+    en: Are your stools hard, or do you go less than three times a week?
+    ur: Kya pakhana sakht hota hai, ya hafte mein teen dafa se kam jate hain?
+    known_if: [constipation, qabz, hard stool]
+    evidence:
+      yes: {Functional constipation: 4}
+      no: {Functional constipation: -2}
+  - id: gas_sour
+    en: Do you get a sour taste, burping or burning behind the breastbone?
+    ur: Kya munh mein khatta pani, dakaar ya seene ki haddi ke peeche jalan hoti hai?
+    known_if: [heartburn, acidity, burning, tezabiyat]
+    evidence:
+      yes: {Gastritis: 3}
+  - id: gas_fluids
+    en: Are you able to drink water and pass urine normally?
+    ur: Kya aap pani pi pa rahe hain aur peshab theek aa raha hai?
+    safety: true
+  - id: gas_blood
+    en: Have you seen blood or black colour in your stool or vomit, or yellow eyes?
+    ur: Kya pakhane ya ulti mein khoon ya kaala rang, ya aankhon mein peela-pan dekha hai?
+    safety: true
+
+orthopedics:
+  - id: ort_where
+    en: Which joint or part of the body hurts?
+    ur: Jism ka kaun sa jor ya hissa dard karta hai?
+    known_if: [back, knee, ankle, shoulder, hip, kamar, ghutna, takhna]
+    evidence:
+      match:
+        - {any: [back, lower back, kamar], add: {Mechanical low back: 3}}
+        - {any: [ankle, wrist, takhna, kalai], add: {Ligament sprain: 3}}
+        - {any: [knee, knees, hip, ghutna, ghutne], add: {Osteoarthritis: 3}}
+  - id: ort_injury
+    en: Did this start after an injury, a twist, a fall or lifting something heavy?
+    ur: Kya yeh kisi chot, mur jane, girne ya bhaari cheez uthane ke baad shuru hua?
+    known_if: [injury, fall, twisted, lifting, chot, moch]
+    evidence:
+      yes: {Ligament sprain: 2, Mechanical low back: 2}
+      no: {Osteoarthritis: 2, Ligament sprain: -2}
+  - id: ort_morning
+    en: Is it stiff in the morning, and does the stiffness last less or more than 30 minutes?
+    ur: Kya subah jor akar jate hain, aur yeh akrahat aadhe ghante se kam rehti hai ya zyada?
+    known_if: [morning stiffness]
+    evidence:
+      yes: {Osteoarthritis: 2}
+  - id: ort_swelling
+    en: Is there swelling, bruising or any change in shape?
+    ur: Kya sujan, neel ya shakal mein koi tabdeeli hai?
+    known_if: [swelling, bruise, sujan, neel]
+    evidence:
+      yes: {Ligament sprain: 3}
+  - id: ort_weight
+    en: Can you put weight on it and move it normally?
+    ur: Kya aap is par wazan daal sakte hain aur theek se hila sakte hain?
+    safety: true
+  - id: ort_movement
+    en: Is it worse when bending, sitting long or lifting, and better when lying down?
+    ur: Kya jhukne, der tak baithne ya wazan uthane se barhta hai aur letne se kam hota hai?
+    evidence:
+      yes: {Mechanical low back: 3}
+  - id: ort_cauda
+    en: With back pain, any numbness in the legs or between the legs, or problems passing urine or stool?
+    ur: Kamar dard ke saath, kya tangon ya tangon ke beech sunn-pan, ya peshab ya pakhane mein mushkil hai?
+    safety: true
+
+ent:
+  - id: ent_where
+    en: Is the main problem in your ear, nose or throat?
+    ur: Asal takleef kaan mein hai, naak mein ya gale mein?
+    known_if: [ear, nose, throat, kaan, naak, gala]
+    evidence:
+      match:
+        - {any: [throat, gala, gale, swallow], add: {Acute pharyngitis: 3}}
+        - {any: [nose, sinus, face, naak, mathe], add: {Acute sinusitis: 2, Allergic rhinitis: 1}}
+  - id: ent_swallow
+    en: Is it painful to swallow, and are your tonsils swollen or white?
+    ur: Kya nigalne mein dard hai, aur kya tonsils soojay hue ya safed hain?
+    known_if: [swallow, tonsil, nigal]
+    evidence:
+      yes: {Acute pharyngitis: 4}
+  - id: ent_face
+    en: Do you have pain or pressure in your face or forehead that is worse when bending forward?
+    ur: Kya chehre ya mathe mein dard ya dabao hai jo aage jhukne se barhta hai?
+    evidence:
+      yes: {Acute sinusitis: 4}
+  - id: ent_mucus
+    en: Is the mucus thick and yellow-green, or clear and watery?
+    ur: Kya balgham/naak ka pani gaarha peela-hara hai, ya saaf aur patla?
+    evidence:
+      match:
+        - {any: [thick, yellow, green, gaarha, peela, hara], add: {Acute sinusitis: 3}}
+        - {any: [clear, watery, thin, saaf, patla], add: {Allergic rhinitis: 3}}
+  - id: ent_season
+    en: Do you sneeze a lot or get itchy eyes and nose, especially with dust or a certain season?
+    ur: Kya bohat chheenkein aati hain ya aankhon aur naak mein kharish hoti hai, khaas taur par gard ya kisi mausam mein?
+    known_if: [sneezing, itchy nose, chheenk]
+    evidence:
+      yes: {Allergic rhinitis: 4}
+  - id: ent_fever
+    en: Do you have fever, and for how many days?
+    ur: Kya bukhar hai, aur kitne din se?
+    known_if: [fever, bukhar]
+    evidence:
+      yes: {Acute pharyngitis: 1, Acute sinusitis: 1}
+      no: {Allergic rhinitis: 1}
+  - id: ent_ear
+    en: Is there any discharge from the ear, or has your hearing changed?
+    ur: Kya kaan se pani ya peep aati hai, ya sunai dena kam hua hai?
+  - id: ent_danger
+    en: Any trouble breathing, drooling or a muffled voice?
+    ur: Kya saans lene mein mushkil, munh se raal girna ya awaz dab jana hai?
+    safety: true
+    yes_flag: breathing trouble
+
+pulmonology:
+  - id: pul_duration
+    en: How long have you had the cough?
+    ur: Khansi kitne arse se hai?
+    evidence:
+      match:
+        - {any: [weeks, months, "3 weeks", mahine, hafte, long], add: {Chronic cough: 3}}
+        - {any: [days, din, "1 week", ek hafta], add: {Acute bronchitis: 2}}
+  - id: pul_phlegm
+    en: Do you bring up phlegm, and what colour is it?
+    ur: Kya balgham nikalta hai, aur us ka rang kaisa hai?
+    known_if: [phlegm, sputum, balgham]
+    evidence:
+      yes: {Acute bronchitis: 3}
+      match:
+        - {any: [yellow, green, peela, hara, phlegm, balgham], add: {Acute bronchitis: 2}}
+        - {any: [blood, khoon], add: {Chronic cough: 3}}
+  - id: pul_wheeze
+    en: Do you hear a whistling sound (wheeze) when you breathe out?
+    ur: Kya saans chhorte waqt seeti jaisi awaz aati hai?
+    known_if: [wheeze, wheezing, seeti]
+    evidence:
+      yes: {Asthma: 4}
+      no: {Asthma: -1}
+  - id: pul_night
+    en: Is it worse at night, early morning, or with dust, smoke or cold air?
+    ur: Kya raat ko, subah sawere, ya gard, dhuen ya thandi hawa se barhti hai?
+    evidence:
+      yes: {Asthma: 3}
+  - id: pul_inhaler
+    en: Have you had asthma before or used an inhaler?
+    ur: Kya pehle kabhi dama hua hai ya inhaler istemal kiya hai?
+    known_if: [asthma, inhaler, dama]
+    evidence:
+      yes: {Asthma: 3}
+  - id: pul_tb
+    en: Have you lost weight, had night sweats, or been near someone with TB?
+    ur: Kya wazan kam hua hai, raat ko paseena aata hai, ya kisi TB ke mareez ke qareeb rahe hain?
+    safety: true
+    evidence:
+      yes: {Chronic cough: 4}
+  - id: pul_smoke
+    en: Do you smoke, or are you around smoke or dust at work?
+    ur: Kya aap cigarette peete hain, ya kaam par dhuen ya gard mein rehte hain?
+    evidence:
+      yes: {Acute bronchitis: 1, Chronic cough: 1}
+
+endocrinology:
+  - id: end_thirst
+    en: Do you feel very thirsty or pass urine more often than before, especially at night?
+    ur: Kya bohat pyaas lagti hai ya pehle se zyada peshab aata hai, khaas taur par raat ko?
+    known_if: [thirst, thirsty, urination, pyaas, peshab]
+    evidence:
+      yes: {Type 2 diabetes: 4}
+      no: {Type 2 diabetes: -2}
+  - id: end_sugar
+    en: Have you checked your blood sugar recently? What was the reading?
+    ur: Kya haal hi mein sugar check karwai hai? Reading kya thi?
+    evidence:
+      match:
+        - {any: [high, "180", "200", "250", "300", zyada, diabetes], add: {Type 2 diabetes: 4}}
+  - id: end_temp
+    en: Do you feel unusually cold, with dry skin, constipation or hair fall?
+    ur: Kya aap ko dusron se zyada sardi lagti hai, jild khushk, qabz ya baal girte hain?
+    evidence:
+      yes: {Hypothyroidism: 4}
+  - id: end_weight
+    en: Has your weight changed without trying — gone up or down?
+    ur: Kya bina koshish ke wazan barha hai ya kam hua hai?
+    known_if: [weight gain, weight loss]
+    evidence:
+      match:
+        - {any: [gain, up, increase, barh, zyada], add: {Hypothyroidism: 3}}
+        - {any: [loss, down, decrease, lost, kam, ghat], add: {Type 2 diabetes: 2}}
+  - id: end_family
+    en: Does anyone in your family have diabetes or thyroid problems?
+    ur: Kya ghar walon mein kisi ko sugar ya thyroid ki bimari hai?
+    evidence:
+      match:
+        - {any: [diabetes, sugar, shakar], add: {Type 2 diabetes: 2}}
+        - {any: [thyroid], add: {Hypothyroidism: 2}}
+  - id: end_feet
+    en: Do you have tingling in your feet, blurred vision, or wounds that heal slowly?
+    ur: Kya pairon mein jhunjhunahat, nazar dhundli, ya zakhm der se bharte hain?
+    safety: true
+    evidence:
+      yes: {Type 2 diabetes: 2}
+
+pediatrics:
+  - id: ped_fever
+    en: How high has the fever been, and for how many days?
+    ur: Bukhar kitna tez raha hai, aur kitne din se hai?
+    known_if: [fever, bukhar]
+    evidence:
+      match:
+        - {any: [fever, "100", "101", "102", "103", "38", "39", bukhar, days, din], add: {Viral fever in a child: 3}}
+        - {any: [no fever, nahi], add: {Viral fever in a child: -2}}
+  - id: ped_stools
+    en: Has your child had loose motions or vomiting? How many times today?
+    ur: Kya bache ko dast ya ulti ho rahi hai? Aaj kitni dafa?
+    known_if: [diarrhea, loose motion, vomiting, dast, ulti]
+    evidence:
+      yes: {Acute diarrhoea: 4}
+      no: {Acute diarrhoea: -2}
+  - id: ped_cold
+    en: Does your child also have a runny nose, cough or sore throat?
+    ur: Kya bache ki naak beh rahi hai, khansi ya gala kharab hai?
+    evidence:
+      yes: {Viral fever in a child: 3}
+  - id: ped_drink
+    en: Is your child drinking and feeding normally, and passing urine at least every 6 hours?
+    ur: Kya bacha theek se pi aur kha raha hai, aur har 6 ghante mein kam az kam ek dafa peshab kar raha hai?
+    safety: true
+  - id: ped_active
+    en: Is your child active and playing, or unusually sleepy or hard to wake?
+    ur: Kya bacha khel kood raha hai, ya ghair mamooli taur par sust hai ya mushkil se jaagta hai?
+    safety: true
+  - id: ped_danger
+    en: Any fits, a rash that does not fade when pressed, fast breathing or a stiff neck?
+    ur: Kya jhatke (daure), dabane par na mitne wale daane, tez saans ya gardan ki akrahat hai?
+    safety: true
+    yes_flag: loss of consciousness
+  - id: ped_vaccines
+    en: Are your child's vaccinations up to date?
+    ur: Kya bache ke saare teeke (vaccination) mukammal hain?
+
+psychiatry:
+  - id: psy_mood
+    en: Over the last two weeks, how often have you felt down, sad or hopeless?
+    ur: Pichle do hafton mein, aap kitni dafa udaas, gham-zada ya mayoos mehsoos karte rahe?
+    known_if: [sad, depressed, hopeless, udaas, mayoos]
+    evidence:
+      match:
+        - {any: [often, most days, every day, always, roz, aksar, hamesha, zyada], add: {Depressive: 4}}
+        - {any: [never, rarely, not at all, kabhi nahi, nahi], add: {Depressive: -2}}
+  - id: psy_interest
+    en: Have you lost interest or pleasure in things you usually enjoy?
+    ur: Kya un cheezon mein dil nahi lagta jo pehle achi lagti thein?
+    known_if: [no interest, dil nahi lagta]
+    evidence:
+      yes: {Depressive: 4}
+      no: {Depressive: -1}
+  - id: psy_worry
+    en: Do you worry a lot and find it hard to stop, or get sudden attacks of fear with a racing heart?
+    ur: Kya aap bohat fikar karte hain aur rok nahi pate, ya achanak dar ke daure padte hain jin mein dil tez dhadakta hai?
+    known_if: [anxiety, panic, worried, ghabrahat]
+    evidence:
+      yes: {Generalised anxiety: 4}
+      no: {Generalised anxiety: -2}
+  - id: psy_sleep
+    en: How are your sleep and appetite — trouble falling asleep, waking early, or sleeping too much?
+    ur: Neend aur bhook kaisi hai — neend aane mein mushkil, subah jaldi aankh khulna, ya bohat zyada sona?
+    known_if: [insomnia, can't sleep, neend]
+    evidence:
+      match:
+        - {any: [can't sleep, trouble, hard, awake, nahi aati, mushkil, insomnia], add: {Insomnia: 3}}
+        - {any: [waking early, too much, zyada], add: {Depressive: 1}}
+  - id: psy_substance
+    en: Do you use alcohol, sleeping pills or any drugs to cope?
+    ur: Kya aap sharab, neend ki goliyan ya koi nasha sukoon ke liye istemal karte hain?
+  - id: psy_selfharm
+    en: Have you had any thoughts of harming yourself or that life is not worth living?
+    ur: Kya kabhi khud ko nuqsan pohanchane ya yeh khayal aaya ke zindagi jeene ke qabil nahi?
+    safety: true
+    yes_flag: suicidal thoughts
+
+# Asked by every specialist only when its own questions are used up (never repeats what is known).
+_common:
+  - id: common_tried
+    en: What have you already tried for it, such as a medicine or home remedy, and did it help?
+    ur: Is ke liye ab tak kya try kiya hai, jaise koi dawai ya gharelu nuskha, aur kya faida hua?
+  - id: common_before
+    en: Has this happened before? If yes, how often?
+    ur: Kya yeh pehle bhi hua hai? Agar haan, to kitni dafa?
+    known_if: [first time, pehli dafa, happened before, every month, often]
+  - id: common_impact
+    en: How much is it affecting your daily work, studies or sleep?
+    ur: Yeh aap ke rozana ke kaam, parhai ya neend ko kitna mutasir kar raha hai?

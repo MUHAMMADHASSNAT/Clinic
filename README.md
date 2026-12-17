@@ -254,6 +254,33 @@ without a key.
 **Test it**: `cd backend && pytest` (30 tests; the multi-agent tests are in `tests/test_multi_agent.py`). By hand: set the
 flag, run `python seed.py --reset`, sign in as the patient, say "I have a bad headache and nausea", and answer Codi.
 
+## Smart questions and Roman Urdu
+
+**Unclear answers are asked again, once.** Every answer (the clinic's questions, Codi's and the specialist's)
+is checked by `backend/app/services/answer_check.py`. Answers like "pata nahi", "?", "asdfgh", a name with
+no age, or "yes" to "where is the pain?" get one rephrased re-ask with a hint ("please tell me the age as a
+number"). A second unclear answer is saved as it is and marked **unclear** in the doctor's transcript, so the
+patient is never stuck. No question is asked twice, and a question is skipped when the patient already
+answered it in their own words.
+
+**Specialists choose their own questions.** `backend/question_bank.yaml` gives each specialty a set of
+questions, and says how each answer changes the likelihood of that specialty's conditions. After every
+answer the specialist re-scores the conditions and asks the question that best separates the most likely
+ones (for a headache: one side vs both sides, throbbing vs band-like, light sensitivity, room spinning).
+Red-flag screening questions are always asked; a "yes" to one of them (for example, thoughts of self-harm)
+is treated as an emergency. The reason for each question is shown in the doctor's agent trace. With an
+`ANTHROPIC_API_KEY`, Claude writes the questions itself from the same differential.
+
+**Roman Urdu.** Patients choose *English* or *Roman Urdu* on the start screen (or with the header button).
+All questions, Codi's voice and the patient screens switch to Roman Urdu. Patients can answer in English,
+Roman Urdu or Urdu script; `backend/app/services/language.py` maps common Urdu terms ("seene mein dard",
+"saans nahi aa rahi", "bukhar") to English so routing and emergency detection work the same. Answers are
+stored as the patient wrote them; questions are stored in English for the doctor. Doctors can add a Roman
+Urdu version to any clinic question on the **Set Questions** page (the 8 default questions have one built in).
+Voice input in Roman Urdu mode listens for Urdu (`ur-PK`) in Chrome / Edge.
+
+New endpoint: `POST /api/sessions/{id}/check-answer` (patient; checks an answer to a clinic question).
+
 ## Folder structure
 
 ```

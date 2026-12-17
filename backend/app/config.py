@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     multi_agent_enabled: bool = False
     specialties_file: Path = BASE_DIR / "specialties.yaml"
     formulary_file: Path = BASE_DIR / "formulary.yaml"
+    question_bank_file: Path = BASE_DIR / "question_bank.yaml"
     knowledge_dir: Path = BASE_DIR / "knowledge"
     # RAG: "auto" tries Atlas Vector Search, then in-app cosine over stored embeddings, then keyword search.
     vector_backend: str = "auto"

@@ -57,6 +57,7 @@ class TokenOut(BaseModel):
 # ---------- questions ----------
 class QuestionIn(BaseModel):
     text: str = Field(min_length=3, max_length=300)
+    text_ur: str | None = Field(default=None, max_length=300)  # optional Roman Urdu version
     active: bool = True
 
     @field_validator("text")
@@ -67,6 +68,7 @@ class QuestionIn(BaseModel):
 
 class QuestionUpdate(BaseModel):
     text: str | None = Field(default=None, min_length=3, max_length=300)
+    text_ur: str | None = Field(default=None, max_length=300)
     active: bool | None = None
 
 

@@ -1,10 +1,11 @@
 "use client";
 import { AnimatePresence, motion } from "framer-motion";
 import { Bot, Stethoscope } from "lucide-react";
+import { t, type Lang } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /** Shows who the patient is talking to: Codi (triage) or a specialist assistant. */
-export function StageChip({ specialist }: { specialist?: string | null }) {
+export function StageChip({ specialist, lang = "en" }: { specialist?: string | null; lang?: Lang }) {
   return (
     <AnimatePresence mode="wait">
       <motion.span key={specialist ?? "codi"} initial={{ opacity: 0, y: -6, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -14,14 +15,14 @@ export function StageChip({ specialist }: { specialist?: string | null }) {
             : "border-teal-200 bg-teal-50 text-teal-800 dark:border-teal-900 dark:bg-teal-950/50 dark:text-teal-200")}
         aria-live="polite">
         {specialist ? <Stethoscope className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
-        {specialist ? `${specialist} Assistant` : "Talking to Codi"}
+        {specialist ? t("assistant", lang)(specialist) : t("talkingToCodi", lang)}
       </motion.span>
     </AnimatePresence>
   );
 }
 
 /** Animated hand-off from Codi to the specialist assistant. */
-export function Handoff({ name }: { name: string }) {
+export function Handoff({ name, lang = "en" }: { name: string; lang?: Lang }) {
   return (
     <div className="flex flex-col items-center text-center">
       <div className="flex items-center gap-4">
@@ -40,8 +41,8 @@ export function Handoff({ name }: { name: string }) {
           <Stethoscope className="h-8 w-8" />
         </motion.div>
       </div>
-      <h2 className="mt-6 text-2xl font-bold" aria-live="polite">Connecting you to the {name} Assistant</h2>
-      <p className="mt-2 max-w-md text-muted-foreground">Codi has shared your answers. The specialist assistant will ask a few more questions.</p>
+      <h2 className="mt-6 text-2xl font-bold" aria-live="polite">{t("connecting", lang)(name)}</h2>
+      <p className="mt-2 max-w-md text-muted-foreground">{t("connectingSub", lang)}</p>
     </div>
   );
 }

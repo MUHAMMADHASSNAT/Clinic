@@ -80,3 +80,36 @@ All on branch `feature/multi-agent-specialists`. Nothing was removed; existing f
 
 ## Deploying
 Vercel still runs the `main` branch with the flag off, so production is unchanged. To turn it on: merge, set `MULTI_AGENT_ENABLED=true` on the backend project, redeploy (`pyyaml` is in `requirements.txt`), then run `python seed.py` (without `--reset`) against Atlas to add specialties and knowledge.
+
+---
+
+# CHANGES — feature/smart-questions-urdu
+
+Requested: ask again when an answer is missing or wrong (but never the same question over and over), make the
+specialist agents choose their own questions based on the patient's illness, and add Roman Urdu.
+
+## Added
+- `backend/app/services/answer_check.py`: answer validation by question kind (age, weight, 1-10 scale, duration, yes/no, open), "don't know", gibberish. One re-ask (`MAX_REASK = 1`), then accept and mark `unclear`.
+- `backend/app/services/language.py`: Roman Urdu / Urdu-script lexicon → English glosses (used for routing, condition scoring and red flags), Urdu digits, yes/no in Urdu, built-in Roman Urdu for the 8 default clinic questions, re-ask hints.
+- `backend/question_bank.yaml`: per-specialty questions in English + Roman Urdu with `evidence` (how an answer moves each condition), `known_if` (skip if already said), `safety` (always asked) and `yes_flag` (a "yes" is an emergency).
+- `backend/tests/test_conversation.py`: 19 tests (answer checks, Urdu red flags, re-ask once, no repeated questions, check-answer endpoint, adaptive specialist, "yes" to self-harm = emergency, full Roman Urdu flow, Roman Urdu emergency).
+- `frontend/lib/i18n.ts`: patient-screen strings in English / Roman Urdu and the `useLang()` hook (saved in the browser).
+- `POST /api/sessions/{id}/check-answer`.
+
+## Changed (additive)
+- `specialist.py`: adaptive planner (`plan_next`, `condition_scores`, `next_question_item`); the mock report uses the same evidence-based scores. Old `next_question()` kept.
+- `triage.py`: Codi's questions have ids and Roman Urdu, skip what is already known; LLM prompts ask for the patient's language.
+- `routers/chat.py`: language per session, re-ask flow, `bank_id` / `unclear` / `confirms` / `question_shown` on answers, a "why" for each specialist question in the agent trace. Old sessions (plain-string `*_asked` lists) still work.
+- `safety.py`: red flags also read Urdu glosses and confirmed "yes" answers. `clinical.py`: Urdu negatives, ages, weights and child words.
+- `models`: `ChatMessageIn.language`, `NextQuestion.question_en/target`, `AnswerCheckIn`, `QuestionIn/QuestionUpdate.text_ur`.
+- Questions API returns `text_ur`; doctors can edit it. `specialties.yaml`: BPPV also matches "spins".
+- Frontend: language picker, Roman Urdu patient screens and voice (`setLanguage` on the voice engine), re-ask chip, "unclear" badge in the doctor transcript, Roman Urdu field on Set Questions.
+
+## Decisions
+- Answer checks are deterministic (no LLM call per answer): instant, free, offline, predictable.
+- Roman Urdu is the Urdu option (not Urdu script) because browser voices read it well and most patients type it that way. Urdu-script answers are understood.
+- AI-written report text (diagnosis, medicine names, doses) stays in English; the screens around it are in Roman Urdu. With an API key, Claude writes questions in Roman Urdu.
+- A "yes" to a red-flag question needs a clear yes ("haan", "yes", "sometimes"); other answers to those questions do not trigger the emergency.
+
+## Verification
+- `pytest`: 49 passed. Old-flow e2e passed. Browser walkthrough in Roman Urdu (re-ask on a base question and a specialist question, handoff, result) with no console errors.

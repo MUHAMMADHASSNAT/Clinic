@@ -20,6 +20,8 @@ export interface VoiceEngine {
   readonly canSpeak: boolean;
   readonly canListen: boolean;
   setCallbacks(cb: VoiceCallbacks): void;
+  /** "en" = English, "ur" = Urdu speech (questions are shown in Roman Urdu). */
+  setLanguage(lang: "en" | "ur"): void;
   speak(text: string): Promise<void>;
   stopSpeaking(): void;
   startListening(): void;

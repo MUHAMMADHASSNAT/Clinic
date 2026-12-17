@@ -338,7 +338,13 @@ export default function ReportDetailPage() {
                       <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-bold text-primary">{i + 1}</span>
                       <p className="text-sm font-medium">{a.question_text}</p>
                     </div>
-                    <p className="ml-8 rounded-xl rounded-tl-sm bg-secondary px-3 py-2 text-sm">{a.answer_text}</p>
+                    <p className="ml-8 rounded-xl rounded-tl-sm bg-secondary px-3 py-2 text-sm">
+                      {a.answer_text}
+                      {a.unclear && (
+                        <span className="ml-2 inline-flex rounded-full bg-amber-100 px-2 py-0.5 align-middle text-[11px] font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                          title="Codi asked again and the answer was still unclear">unclear</span>
+                      )}
+                    </p>
                   </li>
                 ))}
                 {!r.answers.length && <p className="text-sm text-muted-foreground">No answers.</p>}

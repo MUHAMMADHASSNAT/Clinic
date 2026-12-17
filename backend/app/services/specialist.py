@@ -11,12 +11,17 @@ from __future__ import annotations
 
 import json
 import re
+from functools import lru_cache
+
+import yaml
 
 from ..models.agents import SPECIALIST_DISCLAIMER, NextQuestion, SpecialistOutput
 from . import llm, mock_ai, rag
 from .clinical import build_medicine, find_formulary_key, is_controlled, medicine_conflicts, profile_summary
 from .safety import answers_only, detect_red_flags
-from .specialties import formulary
+from ..config import get_settings
+from .language import is_no, is_yes, with_glosses
+from .specialties import formulary, yaml_specialties
 
 MIN_Q, MAX_Q = 4, 6
 WEIGHT_QUESTION = "What is the child's weight in kilograms? I need it so the doctor can work out safe doses."
@@ -55,7 +60,7 @@ def _transcript(qa: list[dict]) -> str:
 
 
 def _text(qa: list[dict]) -> str:
-    return " ".join(x["answer_text"] for x in qa).lower()
+    return with_glosses(" ".join(x["answer_text"] for x in qa)).lower()
 
 
 def _kw(text: str, words: list[str]) -> int:
@@ -67,35 +72,224 @@ def _score_conditions(spec: dict, text: str) -> list[tuple[int, dict]]:
     return sorted(scored, key=lambda x: x[0], reverse=True)
 
 
-# ---------------------------------------------------------------- follow-up questions
+# ---------------------------------------------------------------- adaptive follow-up questions
+WEIGHT_ITEM = {"id": "weight", "en": WEIGHT_QUESTION,
+               "ur": "Bache ka wazan kitne kilo hai? Is se doctor mehfooz dose tay kar sakenge.", "safety": True}
+CONFIRM_TEXT = {  # what a "yes" to a yes_flag question confirms; worded so safety.py's patterns catch it
+    "chest pain": "chest pain", "stroke signs": "sudden weakness", "breathing trouble": "difficulty breathing",
+    "loss of consciousness": "fits", "suicidal thoughts": "thoughts to end my life", "severe bleeding": "heavy bleeding",
+}
+NEGATION = re.compile(r"(?<![a-z])(no|not|never|none|nahi|nahin|nai|kabhi nahi|don'?t|doesn'?t|didn'?t|isn'?t|haven'?t)(?![a-z])", re.I)
+
+
+@lru_cache
+def question_bank() -> dict[str, list[dict]]:
+    try:
+        data = yaml.safe_load(get_settings().question_bank_file.read_text(encoding="utf-8")) or {}
+    except FileNotFoundError:
+        data = {}
+    out: dict[str, list[dict]] = {}
+    for k, v in data.items():
+        out[k] = []
+        for q in v or []:
+            q = dict(q)
+            ev = dict(q.get("evidence") or {})
+            for b, name in ((True, "yes"), (False, "no")):  # YAML 1.1 reads `yes:` / `no:` keys as booleans
+                if b in ev:
+                    ev[name] = ev.pop(b)
+            q["evidence"] = ev
+            out[k].append(q)
+    return out
+
+
+def bank_for(spec: dict) -> list[dict]:
+    """Bank questions for this specialty + any question a doctor added on the Specialties page."""
+    bank = [dict(q) for q in question_bank().get(spec["key"], [])]
+    defaults = next((y.get("follow_up_questions", []) for y in yaml_specialties() if y["key"] == spec["key"]), [])
+    custom = [q for q in spec.get("follow_up_questions", []) if q not in defaults or not bank]
+    bank += [{"id": f"custom_{i}", "en": q, "ur": None} for i, q in enumerate(custom)]
+    bank += [dict(q) for q in question_bank().get("_common", [])]
+    return bank
+
+
+def affirmative(answer: str) -> bool | None:
+    """True / False for a clear yes / no, None when the answer does not say."""
+    if is_yes(answer):
+        return True
+    if is_no(answer) or NEGATION.search(answer):
+        return False
+    return True if len(answer.split()) >= 2 else None
+
+
+def confirms_yes(answer: str) -> bool:
+    """Stricter than affirmative(): for red-flag questions only a real "yes" (or "sometimes") counts."""
+    a = answer.lower()
+    if is_no(answer) or NEGATION.search(a):
+        return False
+    return is_yes(answer) or bool(re.search(r"(?<![a-z])(yes|haan|han|ji haan|sometimes|kabhi kabhi|often|aksar)(?![a-z])", a))
+
+
+def _cond_for(key: str, conditions: list[dict]) -> dict | None:
+    k = key.lower()
+    return next((c for c in conditions if c["name"].lower().startswith(k)), None)
+
+
+def _words_in(text: str, words: list) -> bool:
+    return any(re.search(rf"(?<![a-z0-9]){re.escape(str(w).lower())}(?![a-z0-9])", text) for w in words)
+
+
+def evidence_delta(q: dict, answer: str, conditions: list[dict]) -> dict[str, float]:
+    ev = q.get("evidence") or {}
+    a = with_glosses(answer).lower()
+    delta: dict[str, float] = {}
+
+    def add(mapping: dict) -> None:
+        for key, pts in (mapping or {}).items():
+            c = _cond_for(key, conditions)
+            if c:
+                delta[c["name"]] = delta.get(c["name"], 0) + float(pts)
+    yn = affirmative(answer)
+    if yn is True:
+        add(ev.get("yes"))
+    elif yn is False:
+        add(ev.get("no"))
+    for m in ev.get("match") or []:
+        if _words_in(a, m.get("any", [])):
+            add(m.get("add"))
+    return delta
+
+
+def _targets(q: dict, conditions: list[dict]) -> set[str]:
+    ev = q.get("evidence") or {}
+    keys = list((ev.get("yes") or {}).keys()) + list((ev.get("no") or {}).keys())
+    for m in ev.get("match") or []:
+        keys += list((m.get("add") or {}).keys())
+    return {c["name"] for k in keys for c in [_cond_for(k, conditions)] if c}
+
+
+def condition_scores(spec: dict, qa: list[dict]) -> dict[str, float]:
+    """Keyword evidence from everything the patient said + evidence from answers to bank questions."""
+    conditions = spec.get("conditions", [])
+    text = _text(qa)
+    scores = {c["name"]: float(_kw(text, c.get("keywords", []))) for c in conditions}
+    by_id = {q["id"]: q for q in bank_for(spec)}
+    for x in qa:
+        q = by_id.get(x.get("bank_id") or "")
+        if q and x.get("specialty") in (None, spec["key"]):
+            for name, pts in evidence_delta(q, x["answer_text"], conditions).items():
+                scores[name] = scores.get(name, 0) + pts
+    return scores
+
+
+def ranked_conditions(spec: dict, qa: list[dict]) -> list[tuple[float, dict]]:
+    scores = condition_scores(spec, qa)
+    return sorted(((scores.get(c["name"], 0.0), c) for c in spec.get("conditions", [])), key=lambda x: x[0], reverse=True)
+
+
+def _known(q: dict, text: str) -> bool:
+    return bool(q.get("known_if")) and _words_in(text, q["known_if"])
+
+
+def _similar(a: str, b: str) -> bool:
+    ta, tb = set(re.findall(r"[a-z]{3,}", a.lower())), set(re.findall(r"[a-z]{3,}", b.lower()))
+    return bool(ta and tb) and len(ta & tb) / len(ta | tb) >= 0.6
+
+
+def plan_next(spec: dict, qa: list[dict], profile: dict, asked: list[dict]) -> tuple[dict | None, str]:
+    """Pick the next bank question (or None) and a short reason for the agent trace."""
+    n = len(asked)
+    if n >= MAX_Q:
+        return None, "question limit reached"
+    asked_ids = {a.get("id") for a in asked}
+    asked_texts = [a.get("en", "") for a in asked]
+    if profile.get("is_child") and not profile.get("weight_kg") and "weight" not in asked_ids \
+            and not any("weight" in t.lower() for t in asked_texts):
+        return WEIGHT_ITEM, "weight is needed before any child dose"
+
+    text = _text(qa)
+    conditions = spec.get("conditions", [])
+    ranked = ranked_conditions(spec, qa)
+    top = ranked[0][0] if ranked else 0
+    second = ranked[1][0] if len(ranked) > 1 else 0
+    candidates = [q for q in bank_for(spec) if q["id"] not in asked_ids
+                  and not any(_similar(q["en"], t) for t in asked_texts) and not _known(q, text)]
+    safety_left = [q for q in candidates if q.get("safety")]
+    clear = top >= 4 and top - second >= 3
+    if n >= MIN_Q and not safety_left and (clear or n >= MIN_Q + 1):
+        return None, f"enough information (leading: {ranked[0][1]['name']})" if ranked else "enough information"
+    if not candidates:
+        return None, "no unanswered questions left"
+    if safety_left and MAX_Q - n <= len(safety_left):
+        q = safety_left[0]
+        return q, "safety screening"
+
+    pos = [max(sc, 0) + 0.2 for sc, _ in ranked]  # conditions with no evidence yet count for little
+    total = sum(pos) or 1
+    p = {c["name"]: v / total for v, (_, c) in zip(pos, ranked)}
+    lead = {c["name"] for _, c in ranked[:2]}
+
+    def utility(i_q: tuple[int, dict]) -> float:
+        i, q = i_q
+        t = _targets(q, conditions)
+        u = sum(p.get(c, 0) for c in t)
+        if lead & t:
+            u += 0.15 if len(lead & t) == 1 else 0.3  # separates the two most likely conditions
+        if q.get("safety"):
+            u += 0.25
+        if q["id"].startswith("custom_"):
+            u += 0.05
+        if q["id"].startswith("common_"):
+            u -= 1.0  # fillers: only when the specialty's own questions are used up
+        return u - 0.01 * i
+    q = max(enumerate(candidates), key=utility)[1]
+    if n >= MIN_Q and not q.get("safety"):
+        # past the minimum, only ask about conditions the patient's story actually points to
+        hinted = {c["name"] for sc, c in ranked if sc > 0}
+        if not (_targets(q, conditions) & hinted):
+            return None, f"enough information (leading: {ranked[0][1]['name']})" if ranked else "enough information"
+    targets = sorted(_targets(q, conditions) & lead) or sorted(_targets(q, conditions))
+    reason = ("safety screening" if q.get("safety") and not targets else
+              f"to tell apart {' vs '.join(targets[:2])}" if len(targets) >= 2 else
+              f"to check {targets[0]}" if targets else "general history")
+    return q, reason
+
+
+async def next_question_item(spec: dict, qa: list[dict], profile: dict, asked: list[dict],
+                             lang: str | None = None) -> tuple[dict | None, str]:
+    """Next follow-up question as {id, en, ur, ...} (None when done) and the reason.
+
+    Mock mode: plan_next() picks from the bank. LLM mode: the model sees the current differential and
+    the unanswered bank questions and writes its own question (in the patient's language); the
+    deterministic planner still decides when to stop and forces safety questions."""
+    planned, reason = plan_next(spec, qa, profile, asked)
+    if planned is None or planned["id"] == "weight" or (planned.get("safety") and "safety" in reason) or llm.engine() == "mock":
+        return planned, reason
+    ranked = ranked_conditions(spec, qa)[:3]
+    differential = ", ".join(f"{c['name']} ({sc:.0f})" for sc, c in ranked) or "unclear"
+    options = [q["en"] for q in bank_for(spec) if q["id"] not in {a.get("id") for a in asked}][:8]
+    language = "Roman Urdu (Urdu written in English letters, simple words)" if lang == "ur" else "simple English"
+    prompt = (f"{spec.get('follow_up_guidelines', '')}\n\nCurrent differential (evidence score): {differential}\n"
+              f"Suggested questions not yet asked: {json.dumps(options)}\n"
+              f"Patient profile: {profile_summary(profile)}\nTranscript so far:\n{_transcript(qa)}\n\n"
+              f"Already asked: {json.dumps([a.get('en') for a in asked])}\n"
+              "Think like a specialist: ask the ONE question whose answer best separates the most likely conditions for "
+              "THIS patient's story. Never repeat or rephrase a question already asked or already answered in the transcript. "
+              f"Write `question` in {language} and `question_en` in English.")
+    res = await llm.complete_json(f"{spec['name']} Assistant", spec.get("system_prompt", ""), prompt, NextQuestion,
+                                  '{"question": str, "question_en": str, "target": str, "done": bool}')
+    if res is not None and res.question.strip():
+        en = (res.question_en or res.question).strip()
+        if not any(_similar(en, a.get("en", "")) for a in asked):
+            return {"id": f"llm_{len(asked) + 1}", "en": en, "ur": res.question.strip() if lang == "ur" else None,
+                    "target": res.target}, f"LLM: {res.target or 'follow-up'}"
+    return planned, reason
+
+
 async def next_question(spec: dict, qa: list[dict], profile: dict, asked_texts: list[str]) -> str | None:
-    """Next follow-up question for this specialist, or None when done (stop condition)."""
-    asked = len(asked_texts)
-    if asked >= MAX_Q:
-        return None
-    # Required information first: no paediatric dosing without weight.
-    if profile.get("is_child") and not profile.get("weight_kg") and not any("weight" in q.lower() for q in asked_texts):
-        return WEIGHT_QUESTION
-    if asked >= MIN_Q:
-        top = _score_conditions(spec, _text(qa))
-        clear = bool(top) and top[0][0] >= 2
-        if clear or llm.engine() == "mock" and asked >= MIN_Q + 1:
-            return None
-    if llm.engine() != "mock":
-        prompt = (f"{spec.get('follow_up_guidelines', '')}\n\nQuestion bank (guidance): {json.dumps(spec.get('follow_up_questions', []))}\n\n"
-                  f"Patient profile: {profile_summary(profile)}\nTranscript so far:\n{_transcript(qa)}\n\n"
-                  f"You have asked {asked} follow-up question(s); ask {MIN_Q}-{MAX_Q} in total. If you have enough information "
-                  "and have asked at least the minimum, set done=true. Otherwise ask ONE short question not already answered.")
-        res = await llm.complete_json(f"{spec['name']} Assistant", spec.get("system_prompt", ""), prompt, NextQuestion,
-                                      '{"question": str, "done": bool}')
-        if res is not None:
-            if res.done and asked >= MIN_Q:
-                return None
-            q = res.question.strip()
-            if q and q not in asked_texts:
-                return q
-    remaining = [q for q in spec.get("follow_up_questions", []) if q not in asked_texts]
-    return remaining[0] if remaining else None
+    """Backward-compatible helper: next question text (English) or None."""
+    asked = [{"id": None, "en": t} for t in asked_texts]
+    item, _ = await next_question_item(spec, qa, profile, asked)
+    return item["en"] if item else None
 
 
 # ---------------------------------------------------------------- report
@@ -112,7 +306,10 @@ def _summary(qa: list[dict], spec_qa: list[dict], lab_text: str | None) -> str:
 def _mock_report(spec: dict, qa: list[dict], profile: dict, routing: dict, hits: list[dict], lab_text: str | None) -> dict:
     text = _text(qa) + " " + (lab_text or "").lower()
     flags = detect_red_flags(answers_only(qa))
-    ranked = [(s, c) for s, c in _score_conditions(spec, text)]
+    ranked = ranked_conditions(spec, qa)
+    if lab_text:  # lab words can add keyword evidence too
+        lab = with_glosses(lab_text).lower()
+        ranked = sorted(((sc + _kw(lab, c.get("keywords", [])), c) for sc, c in ranked), key=lambda x: x[0], reverse=True)
     picked = [(s, c) for s, c in ranked if s > 0][:3] or ranked[:1]
     total = sum(s for s, _ in picked) or 1
     conditions = []

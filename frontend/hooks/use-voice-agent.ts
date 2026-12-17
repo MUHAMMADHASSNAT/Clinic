@@ -44,11 +44,13 @@ export function useVoiceAgent() {
     engineRef.current?.stopListening();
   }, []);
 
+  const setLanguage = useCallback((lang: "en" | "ur") => engineRef.current?.setLanguage(lang), []);
+
   const toggleMute = useCallback(() => {
     mutedRef.current = !mutedRef.current;
     setMuted(mutedRef.current);
     if (mutedRef.current) engineRef.current?.stopSpeaking();
   }, []);
 
-  return { state, transcript, setTranscript, error, setError, support, speak, listen, stopListening, stopAll, muted, toggleMute };
+  return { state, transcript, setTranscript, error, setError, support, speak, listen, stopListening, stopAll, muted, toggleMute, setLanguage };
 }
