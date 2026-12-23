@@ -1,9 +1,12 @@
+import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from .config import get_settings
@@ -18,10 +21,18 @@ log = logging.getLogger("hst")
 async def lifespan(app: FastAPI):
     s = get_settings()
     s.upload_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        await ensure_indexes()
-    except Exception as e:  # keep the API up so /api/health can report the problem
-        log.error("Could not create MongoDB indexes (is MongoDB running?): %s", type(e).__name__)
+
+    async def indexes() -> None:
+        try:
+            await ensure_indexes()
+        except Exception as e:  # keep the API up so /api/health can report the problem
+            log.error("Could not create MongoDB indexes (is MongoDB running?): %s", type(e).__name__)
+    if os.environ.get("VERCEL"):
+        # serverless: indexes already exist, so check them in the background instead of delaying the cold start
+        task = asyncio.create_task(indexes())  # noqa: RUF006 - kept alive by app.state
+        app.state.index_task = task
+    else:
+        await indexes()
     log.info("AI mode: %s (%s)", s.ai_provider, s.resolved_llm_model)
     yield
     await close_db()
@@ -29,6 +40,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="HST Clinic Workflow API", version="1.0.0", lifespan=lifespan)
 
+app.add_middleware(GZipMiddleware, minimum_size=1024)  # report details and lists are large JSON
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_list,

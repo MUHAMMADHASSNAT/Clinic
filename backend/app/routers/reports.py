@@ -1,3 +1,4 @@
+import asyncio
 import re
 from datetime import timedelta
 
@@ -46,10 +47,12 @@ async def get_report(report_id: str, _: DoctorUser):
     report = await db.reports.find_one({"_id": oid(report_id, "report")})
     if not report:
         raise HTTPException(404, "Report not found")
-    answers = await db.answers.find({"session_id": report["session_id"]}, {"session_id": 0}).sort("order", 1).to_list(500)
-    uploads = await db.test_uploads.find({"session_id": report["session_id"]}, {"file_path": 0}).sort("uploaded_at", -1).to_list(20)
-    session = await db.sessions.find_one({"_id": report["session_id"]}, {"status": 1})
-    patient = await db.users.find_one({"_id": report["patient_id"]}, {"name": 1, "email": 1})
+    answers, uploads, session, patient = await asyncio.gather(  # four independent lookups at once
+        db.answers.find({"session_id": report["session_id"]}, {"session_id": 0}).sort("order", 1).to_list(500),
+        db.test_uploads.find({"session_id": report["session_id"]}, {"file_path": 0}).sort("uploaded_at", -1).to_list(20),
+        db.sessions.find_one({"_id": report["session_id"]}, {"status": 1}),
+        db.users.find_one({"_id": report["patient_id"]}, {"name": 1, "email": 1}),
+    )
     out = serialize(report)
     out["answers"] = serialize(answers)
     out["uploads"] = serialize(uploads)
@@ -116,14 +119,21 @@ async def reject(report_id: str, doctor: DoctorUser, body: ReviewIn | None = Non
 @router.get("/stats")
 async def stats(_: DoctorUser, days: int = Query(default=14, ge=1, le=90)):
     db = get_db()
-    total = await db.reports.count_documents({})
-    counts = {s: await db.reports.count_documents({"status": s}) for s in ("pending", "approved", "rejected", "edited")}
-    emergency = await db.reports.count_documents({"urgency": "emergency"})
-    awaiting_test = await db.sessions.count_documents({"status": "awaiting_test"})
     today = now().replace(hour=0, minute=0, second=0, microsecond=0)
     start = today - timedelta(days=days - 1)
+    statuses = ("pending", "approved", "rejected", "edited")
+    # every count and list runs at the same time: one round-trip instead of nine
+    total, *status_counts, emergency, awaiting_test, recent, specs = await asyncio.gather(
+        db.reports.count_documents({}),
+        *(db.reports.count_documents({"status": s}) for s in statuses),
+        db.reports.count_documents({"urgency": "emergency"}),
+        db.sessions.count_documents({"status": "awaiting_test"}),
+        db.reports.find({"created_at": {"$gte": start}}, {"created_at": 1, "_id": 0}).to_list(None),
+        db.reports.find({"specialty": {"$exists": True, "$ne": None}}, {"specialty": 1, "_id": 0}).to_list(None),
+    )
+    counts = dict(zip(statuses, status_counts))
     per_day = {(start + timedelta(days=i)).date().isoformat(): 0 for i in range(days)}
-    async for r in db.reports.find({"created_at": {"$gte": start}}, {"created_at": 1}):
+    for r in recent:
         key = r["created_at"].date().isoformat()
         if key in per_day:
             per_day[key] += 1
@@ -132,7 +142,7 @@ async def stats(_: DoctorUser, days: int = Query(default=14, ge=1, le=90)):
         "per_day": [{"date": d, "count": c} for d, c in per_day.items()],
     }
     per_spec: dict[str, int] = {}
-    async for r in db.reports.find({"specialty": {"$exists": True, "$ne": None}}, {"specialty": 1}):
+    for r in specs:
         per_spec[r["specialty"]] = per_spec.get(r["specialty"], 0) + 1
     if per_spec:  # additive field, only when multi-agent reports exist
         out["per_specialty"] = [{"specialty": k, "count": v} for k, v in sorted(per_spec.items(), key=lambda kv: -kv[1])]

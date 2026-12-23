@@ -155,3 +155,16 @@ async def test_roman_urdu_emergency(client, doctor, patient, multi):
     sid, _ = await _start(client, doctor, patient, ["Akram, 60", "Seene mein dard ho raha hai aur paseena aa raha hai", "1 ghanta", "9", "Nahi", "Nahi"])
     r = (await client.post(f"/api/sessions/{sid}/triage-message", json={"language": "ur"}, headers=patient)).json()
     assert r["stage"] == "emergency" and "chest pain" in r["red_flags"]
+
+
+async def test_save_answer_with_check_is_one_request(client, doctor, patient):
+    sid, qids = await _start(client, doctor, patient, [])
+    url = f"/api/sessions/{sid}/answers"
+    r = (await client.post(url, json={"question_id": qids[0], "answer_text": "Ali", "check": True}, headers=patient)).json()
+    assert r["saved"] is False and r["accept"] is False and "number" in r["question"]
+    r = (await client.post(url, json={"question_id": qids[0], "answer_text": "Ali", "check": True, "attempt": 1}, headers=patient)).json()
+    assert r["saved"] is True and r["answered"] == 1           # accepted after one re-ask
+    r = (await client.post(url, json={"question_id": qids[1], "answer_text": "Headache", "check": True}, headers=patient)).json()
+    assert r["saved"] is True and r["answered"] == 2
+    r = (await client.post(url, json={"question_id": qids[2], "answer_text": "headache"}, headers=patient)).json()
+    assert r["saved"] is True                                   # old clients (no check) save as before

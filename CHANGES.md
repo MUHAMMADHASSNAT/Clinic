@@ -113,3 +113,11 @@ specialist agents choose their own questions based on the patient's illness, and
 
 ## Verification
 - `pytest`: 49 passed. Old-flow e2e passed. Browser walkthrough in Roman Urdu (re-ask on a base question and a specialist question, handoff, result) with no console errors.
+
+## Performance pass (feature/smart-questions-urdu)
+
+- Patient answers: check + save now happen in ONE request (`POST /sessions/{id}/answers` with `check: true`); was two round trips per answer. Old clients without `check` behave exactly as before.
+- Frontend pings `/api/health` on first page load so the serverless cold start (~7 s) happens while the user is still reading the page, not at login.
+- GZip responses over 1 KB.
+- Parallel DB lookups (`asyncio.gather`) in save answer, doctor report view and dashboard stats.
+- Index creation runs in parallel, and on Vercel in the background so it no longer delays the first request. Added a `reports.created_at` index for the newest-first list.

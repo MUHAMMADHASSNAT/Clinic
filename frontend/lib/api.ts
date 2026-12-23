@@ -77,8 +77,12 @@ export const api = {
   patientQuestions: () => request<Question[]>("/patient/questions"),
   mySessions: () => request<Session[]>("/sessions"),
   startSession: () => request<Session>("/sessions", { method: "POST" }),
-  saveAnswer: (sid: string, question_id: string, answer_text: string) =>
-    request<{ ok: boolean; answered: number }>(`/sessions/${sid}/answers`, { method: "POST", body: json({ question_id, answer_text }) }),
+  // With opts.check the server checks and saves in one round trip; accept=false means "ask again".
+  saveAnswer: (sid: string, question_id: string, answer_text: string,
+    opts?: { check?: boolean; attempt?: number; language?: "en" | "ur" }) =>
+    request<{ ok: boolean; saved?: boolean; accept?: boolean; question?: string | null; answered?: number }>(
+      `/sessions/${sid}/answers`, { method: "POST", body: json({ question_id, answer_text, ...(opts || {}) }) }),
+  warmUp: () => fetch(`${API_URL}/health`, { cache: "no-store" }).catch(() => undefined),
   submit: (sid: string) => request<{ status: string }>(`/sessions/${sid}/submit`, { method: "POST" }),
   session: (sid: string) => request<Session>(`/sessions/${sid}`),
   uploadTest: (sid: string, file: File) => {

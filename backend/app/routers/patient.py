@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 
 from bson import Binary
@@ -8,6 +9,7 @@ from ..db import get_db
 from ..models.schemas import DISCLAIMER, AnswerIn
 from ..security import CurrentUser, PatientUser
 from ..services import pipeline
+from ..services.answer_check import base_verdict
 from ..services.language import DEFAULT_QUESTIONS_UR
 from ..services.report_extract import ALLOWED, extract_text, sniff_type
 from ..utils import now, oid, serialize
@@ -74,19 +76,28 @@ async def _owned_session(session_id: str, user: dict) -> dict:
 @router.post("/sessions/{session_id}/answers")
 async def save_answer(session_id: str, body: AnswerIn, patient: PatientUser):
     db = get_db()
-    s = await _owned_session(session_id, patient)
+    s, q = await asyncio.gather(  # independent lookups: one round-trip instead of two
+        _owned_session(session_id, patient),
+        db.questions.find_one({"_id": oid(body.question_id, "question"), "active": True}),
+    )
     if s["status"] != "in_progress":
         raise HTTPException(409, "This session has already been submitted")
-    q = await db.questions.find_one({"_id": oid(body.question_id, "question"), "active": True})
     if not q:
         raise HTTPException(404, "Question not found")
+    if body.check:  # check and save in one request (the app used to call /check-answer first)
+        lang = body.language or s.get("language") or "en"
+        verdict = base_verdict(q, body.answer_text, body.attempt, lang)
+        if body.language and s.get("language") != body.language:
+            await db.sessions.update_one({"_id": s["_id"]}, {"$set": {"language": body.language}})
+        if not verdict["accept"]:
+            return {"ok": False, "saved": False, "accept": False, "question": verdict["question"]}
     await db.answers.update_one(
         {"session_id": s["_id"], "question_id": q["_id"]},
         {"$set": {"question_text": q["text"], "answer_text": body.answer_text, "order": q["order"], "answered_at": now()}},
         upsert=True,
     )
     count = await db.answers.count_documents({"session_id": s["_id"]})
-    return {"ok": True, "answered": count}
+    return {"ok": True, "saved": True, "accept": True, "question": None, "answered": count}
 
 
 @router.post("/sessions/{session_id}/submit", status_code=202)

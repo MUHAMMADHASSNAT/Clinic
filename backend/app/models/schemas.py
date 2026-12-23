@@ -80,6 +80,10 @@ class ReorderIn(BaseModel):
 class AnswerIn(BaseModel):
     question_id: str
     answer_text: str = Field(min_length=1, max_length=2000)
+    # Optional: check the answer first (same as /check-answer) and only save it if it is accepted.
+    check: bool = False
+    attempt: int = Field(default=0, ge=0, le=10)
+    language: Literal["en", "ur"] | None = None
 
     @field_validator("answer_text")
     @classmethod

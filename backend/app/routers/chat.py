@@ -16,9 +16,9 @@ from ..db import get_db
 from ..models.agents import AnswerCheckIn, ChatMessageIn
 from ..security import DoctorUser, PatientUser
 from ..services import multi_agent, pipeline, specialist, triage
-from ..services.answer_check import MAX_REASK, check_answer, reask_text
+from ..services.answer_check import MAX_REASK, base_verdict, check_answer, reask_text
 from ..services.clinical import extract_profile
-from ..services.language import DEFAULT_QUESTIONS_UR, pick
+from ..services.language import pick
 from ..services.safety import EMERGENCY_ADVICE, answers_only, detect_red_flags
 from ..services.specialties import get_specialty, specialty_names
 from ..utils import now, oid, serialize
@@ -255,13 +255,7 @@ async def check_base_answer(session_id: str, body: AnswerCheckIn, patient: Patie
     lang = body.language or s.get("language") or "en"
     if body.language and s.get("language") != body.language:
         await db.sessions.update_one({"_id": s["_id"]}, {"$set": {"language": body.language}})
-    ok, hint = check_answer(q["text"], body.answer_text)
-    if ok:
-        return {"ok": True, "accept": True, "question": None}
-    if body.attempt >= MAX_REASK:
-        return {"ok": False, "accept": True, "question": None}
-    shown = pick(lang, q["text"], q.get("text_ur") or DEFAULT_QUESTIONS_UR.get(q["text"]))
-    return {"ok": False, "accept": False, "question": reask_text(shown, hint, lang)}
+    return base_verdict(q, body.answer_text, body.attempt, lang)
 
 
 @router.get("/sessions/{session_id}/agent-trace")

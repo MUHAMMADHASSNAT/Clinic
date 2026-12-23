@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 
-from .language import has_urdu_script, is_no, is_yes, to_ascii_digits, ui
+from .language import DEFAULT_QUESTIONS_UR, has_urdu_script, is_no, is_yes, pick, to_ascii_digits, ui
 
 MAX_REASK = 1
 
@@ -116,3 +116,15 @@ def check_answer(question_en: str, answer: str) -> tuple[bool, str]:
 def reask_text(question_shown: str, hint_key: str, lang: str | None) -> str:
     """Rephrased re-ask: apology + hint + the question again."""
     return f"{ui('reask_prefix', lang)} {ui(hint_key or 'hint_detail', lang)} {question_shown}"
+
+
+def base_verdict(question: dict, answer: str, attempt: int, lang: str | None) -> dict:
+    """Verdict for an answer to one of the clinic's questions: {ok, accept, question}.
+    `accept` is true when the answer is fine, or when the question was already re-asked once."""
+    ok, hint = check_answer(question["text"], answer)
+    if ok:
+        return {"ok": True, "accept": True, "question": None}
+    if attempt >= MAX_REASK:
+        return {"ok": False, "accept": True, "question": None}
+    shown = pick(lang, question["text"], question.get("text_ur") or DEFAULT_QUESTIONS_UR.get(question["text"]))
+    return {"ok": False, "accept": False, "question": reask_text(shown, hint, lang)}

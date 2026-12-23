@@ -213,8 +213,9 @@ export default function PatientPage() {
     try {
       // Is this really an answer to the question? If not, ask again once (rephrased), then accept.
       const attempt = reask?.qid === q.id ? reask.attempt : 0;
-      const check = await api.checkAnswer(session.id, q.id, text, attempt, lang).catch(() => null);
-      if (check && !check.accept && check.question) {
+      // One request: the server checks the answer and saves it only if it is accepted.
+      const check = await api.saveAnswer(session.id, q.id, text, { check: true, attempt, language: lang });
+      if (check.accept === false && check.question) {
         setReask({ qid: q.id, text: check.question, attempt: attempt + 1 });
         setDraft("");
         voice.setTranscript("");
@@ -224,7 +225,7 @@ export default function PatientPage() {
         return;
       }
       setReask(null);
-      await api.saveAnswer(session.id, q.id, text);
+      if (check.saved === false) await api.saveAnswer(session.id, q.id, text); // older backend without check
       setAnswers((a) => ({ ...a, [q.id]: text }));
       if (index < questions.length - 1) {
         setIndex(index + 1);
